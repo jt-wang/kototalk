@@ -1,0 +1,40 @@
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'dev.kototalk.callaudio'
+    compileSdk 36
+    // AttributionSource (API 31) names the shell package for the capture record.
+    defaultConfig {
+        minSdk 31
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildFeatures { aidl true }
+}
+
+// Compile-only stubs of the hidden android.media.audiopolicy classes the engine calls. They are
+// compiled here against the SDK's android.jar and never packaged; at runtime the framework's own
+// classes are used.
+def hiddenApiClasses = layout.buildDirectory.dir('hiddenapi/classes')
+def compileHiddenApi = tasks.register('compileHiddenApi', JavaCompile) {
+    source = fileTree('hiddenapi/src/main/java')
+    classpath = files(android.bootClasspath)
+    destinationDirectory = hiddenApiClasses
+    sourceCompatibility = '17'
+    targetCompatibility = '17'
+}
+
+def hiddenApiJar = tasks.register('hiddenApiJar', Jar) {
+    from compileHiddenApi
+    archiveFileName = 'hiddenapi.jar'
+    destinationDirectory = layout.buildDirectory.dir('hiddenapi')
+}
+
+dependencies {
+    compileOnly files(hiddenApiJar)
+}

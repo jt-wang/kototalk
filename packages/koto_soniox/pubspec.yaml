@@ -1,0 +1,13 @@
+name: koto_soniox
+description: "Soniox real-time and file transcription client shared by KotoTalk."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.6.0
+  web_socket_channel: ^3.0.2

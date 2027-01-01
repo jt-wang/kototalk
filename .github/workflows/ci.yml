@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+          cache: false
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+          cache: true
+
+      - name: Resolve dependencies
+        run: flutter pub get
+
+      - name: Static analysis
+        run: flutter analyze --no-pub
+
+      - name: Behavioral and UI widget tests
+        run: flutter test --no-pub
+
+      - name: Package tests (all Dart and Flutter packages)
+        run: |
+          set -euo pipefail
+          for pkg in koto_meeting_notes koto_core koto_call; do
+            echo "=== Testing packages/$pkg (dart) ==="
+            (cd "packages/$pkg" && dart pub get && dart test)
+          done
+          for pkg in koto_caption_bar koto_ui koto_voice koto_app_picker; do
+            echo "=== Testing packages/$pkg (flutter) ==="
+            (cd "packages/$pkg" && flutter pub get && flutter test --no-pub)
+          done
+
+      - name: Latency and telemetry benchmark gate
+        run: ./scripts/bench-kototalk.sh
+
+      - name: DSP Go tests
+        run: |
+          cd native/koto_dsp
+          go test ./...
+
+      - name: Privacy leak scan
+        run: |
+          set -euo pipefail
+          if git grep -nE '(/Users/|/Volumes/|@gmail\.com|BEGIN [A-Z0-9 ]*PRIVATE KEY|sk-[A-Za-z0-9_-]{24,})' -- \
+            lib/ test/ packages/ android/ native/ docs/ README.md CHANGELOG.md THIRD_PARTY_NOTICES.md; then
+            echo "::error::Potential private path, email, or secret detected"
+            exit 1
+          fi
+          echo "Privacy scan passed (0 hits)."

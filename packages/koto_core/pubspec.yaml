@@ -1,0 +1,10 @@
+name: koto_core
+description: "Dart FFI client for KotoCore (kotocore/1) — Human <-> Voice App <-> AI protocol runtime."
+publish_to: 'none'
+version: 0.2.0
+
+environment:
+  sdk: ^3.12.2
+
+dev_dependencies:
+  test: ^1.25.0

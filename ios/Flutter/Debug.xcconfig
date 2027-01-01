@@ -1,0 +1,6 @@
+#include "Generated.xcconfig"
+
+STRIP_STYLE = non-global
+OTHER_LDFLAGS[sdk=iphoneos*] = $(inherited) -Wl,-export_dynamic -Wl,-force_load,$(PROJECT_DIR)/Runner/Frameworks/iphoneos/libkotocore.a -lresolv
+OTHER_LDFLAGS[sdk=iphonesimulator*] = $(inherited) -Wl,-export_dynamic -Wl,-force_load,$(PROJECT_DIR)/Runner/Frameworks/iphonesimulator/libkotocore.a -lresolv
+#include? "Signing.xcconfig"

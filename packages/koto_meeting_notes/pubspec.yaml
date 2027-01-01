@@ -1,0 +1,14 @@
+name: koto_meeting_notes
+description: "App-layer meeting notes, citations, tags, MCP client, and OAuth helpers backed by KotoCore."
+publish_to: 'none'
+version: 0.2.0
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  koto_core:
+    path: ../koto_core
+
+dev_dependencies:
+  test: ^1.25.0

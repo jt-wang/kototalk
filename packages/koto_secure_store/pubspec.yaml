@@ -1,0 +1,22 @@
+name: koto_secure_store
+description: Device-local credential storage for KotoTalk.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.12.2
+  flutter: '>=3.44.0'
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: dev.kototalk.securestore
+        pluginClass: KotoSecureStorePlugin
+      ios:
+        pluginClass: KotoSecureStorePlugin
+        sharedDarwinSource: true
+      macos:
+        pluginClass: KotoSecureStorePlugin
+        sharedDarwinSource: true

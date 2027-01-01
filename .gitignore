@@ -1,0 +1,58 @@
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+
+# IntelliJ / IDE
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+**/build/
+**/.dart_tool/
+
+# Android local / signing / generated
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/key.properties
+android/app/src/main/jniLibs/*/libkotocore.so
+
+# iOS local / signing / generated
+ios/Pods/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+ios/Flutter/ephemeral/
+ios/Flutter/Signing.xcconfig
+ios/Runner/Frameworks/*/libkotocore.a
+
+# Python caches
+**/__pycache__/
+
+# Private export config
+source-export.toml
+
+# Signing keys & binaries
+*.jks
+*.keystore
+*.p12
+*.apk
+*.ipa
+*.dylib
+*.sqlite

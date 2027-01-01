@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 试音 records one sentence, and the system's offline recognizer asks for it too. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+
+    <queries>
+        <!-- 手机本地: the speech recognizers (SpeechRecognizer's javadoc asks for this from
+             API 30) and Speech Services by Google's version, for the test report. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <package android:name="com.google.android.tts"/>
+    </queries>
+</manifest>

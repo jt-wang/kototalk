@@ -1,0 +1,41 @@
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'dev.kototalk.voice'
+    compileSdk 36
+    // EXTRA_AUDIO_SOURCE and checkRecognitionSupport (LocalEngine.kt) need API 33 and are
+    // checked at run time; 31 is the apps' own minimum.
+    defaultConfig {
+        minSdk 31
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.java.srcDirs += 'src/main/kotlin'
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+dependencies {
+    // Offline translation (LocalEngine.kt). The version 实时字幕 and KotoTalk use, which passed
+    // the  dependency audit.
+    implementation 'com.google.mlkit:translate:17.0.3'
+    constraints {
+        // translate asks for okhttp 3.0.0, whose 2016 TLS defaults we don't want; 4.12.0 passed
+        // the  audit. An app that also uses koto_mlkit_speech must resolve the same.
+        implementation('com.squareup.okhttp3:okhttp') { version { strictly '4.12.0' } }
+        // okio goes with okhttp 4.12.0; audited with it.
+        implementation('com.squareup.okio:okio') { version { strictly '3.6.0' } }
+        // translate asks for 18.4.0, which is not in the offline cache; 18.9.0 is what ML Kit
+        // GenAI (实时字幕) resolves, and every app's verification metadata lists it.
+        implementation('com.google.android.gms:play-services-basement') { version { strictly '18.9.0' } }
+    }
+}

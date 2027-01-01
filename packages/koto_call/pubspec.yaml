@@ -1,0 +1,14 @@
+name: koto_call
+description: "Audio blocks, echo gate and sentence splitting shared by KotoTalk and 通话翻译."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  koto_soniox:
+    path: ../koto_soniox
+
+dev_dependencies:
+  test: ^1.25.0

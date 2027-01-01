@@ -1,0 +1,47 @@
+name: kototalk
+description: "通话翻译：网络通话里的双向实时翻译，加上替你说话的 agent。"
+publish_to: 'none'
+version: 0.4.5+39
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_agent_harness: 1.0.927
+  http: ^1.6.0
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  web_socket_channel: ^3.0.2
+  # Shared with KotoTalk, 实时字幕 and KotoTalk.
+  koto_soniox:
+    path: packages/koto_soniox
+  koto_core:
+    path: packages/koto_core
+  koto_meeting_notes:
+    path: packages/koto_meeting_notes
+  koto_secure_store:
+    path: packages/koto_secure_store
+  koto_call:
+    path: packages/koto_call
+  koto_call_audio:
+    path: packages/koto_call_audio
+  koto_caption_bar:
+    path: packages/koto_caption_bar
+  koto_ui:
+    path: packages/koto_ui
+  koto_app_picker:
+    path: packages/koto_app_picker
+  koto_voice:
+    path: packages/koto_voice
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brands/

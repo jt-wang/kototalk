@@ -1,0 +1,87 @@
+# Changelog
+
+## v0.4.5
+
+Fixed **Sign in with ChatGPT** (`auth.openai.com` `invalid_authorize_request`) by porting Voxt's tested SIWC OAuth, loopback, rotation, and plan-error stack, and wired all 7 `packages/*` test suites into CI.
+
+- **OpenAI SIWC authorize fix (`packages/koto_meeting_notes/lib/chatgpt_oauth.dart`, `lib/chatgpt_ui.dart`, `lib/settings.dart`)**: Switched `redirect_uri` to RFC 8252 loopback IP literal `http://127.0.0.1:<port>/auth/callback` (bound before constructing the URL, preferring ports `1455`/`1457` with automatic ephemeral fallback), prefixed `ext_agent_host_id` with `urn:uuid:` (auto-upgrading legacy bare UUIDs), and added `agent_name_hint=KotoTalk` strictly on initial `dynamic_agent_client` registration (omitted on re-auth with issued `oaiapp_...` client IDs).
+- **Voxt OAuth session hardening & plan errors (`chatgpt_oauth.dart`, `lib/llm.dart`, `lib/main.dart`)**: Ported single-flight concurrent token refresh rotation, constant-time state verification with replay/error guards, secret scrubbing before 300-character clipping, and HTTP/SSE plan-error classification (`quota`, `not_eligible`, `signed_out` auto-clear).
+- **Full package test coverage in CI (`.github/workflows/ci.yml`, `.github/workflows/release-apk.yml`)**: Ported 25 Voxt `oauthpkce`/`codexauth`/`siwc`/`plan_errors` tests (`packages/koto_meeting_notes/test/chatgpt_oauth_test.dart`), updated `test/overhaul_test.dart`, and gated every push and release on all 7 `packages/*` test suites.
+
+## v0.4.4
+
+Fixed intermittent offline microphone capture end-to-end, ported Voxt's acoustic DSP/VAD pipeline, hardened all 16 cloud speech providers, and added a Voxt-style privacy-tiered diagnostics log system.
+
+- **Android capture & lifecycle reliability (`android/app/.../LocalAudioFrontEnd.kt`, `LocalAudioCapture.kt`, `CallService.kt`, `Bridge.kt`)**: Replaced pre-VAD AGC with a DC-settled 80 Hz 4th-order Butterworth high-pass filter (adapted from Voxt, Apache-2.0) so room noise is never amplified before voice detection. Added `AudioRecordingCallback` silence awareness, multi-attempt `AudioRecord` recovery with `VOICE_RECOGNITION → MIC` fallback, `WifiLock` + scoped `PARTIAL_WAKE_LOCK`, and process-scoped `Bridge`/`CallService` startup ordering (fixing rapid stop/restart hangs).
+- **Voxt acoustic DSP & VAD (`lib/voxt_vad.dart`)**: Ported Voxt's VAD-gated `VoxtLeveler` (post-VAD gain with pause hold, noise ceiling, and `-1 dBFS` peak limiter), anti-latch `VoxtEnergyVad`, `quietestCutOffset` boundary cutter, CJK-aware transcript joiner, and relaxed `VoxtSpeechGate` for quiet far-field (`-50 dBFS`) and short (`160 ms`) utterances.
+- **ASR streaming resilience & 16-provider fixes (`lib/speech_providers.dart`, `lib/stt_link.dart`)**: Added silence-aware 500 ms pause flushing, non-fatal transient HTTP chunk retries (single failed chunks no longer tear down the session), 30 s stale-partial rotation, cumulative multi-chunk emission, and protocol/auth fixes across OpenAI, Doubao, Aliyun, Gemini, OpenRouter, MiniMax, Zhipu, MiMo, and custom endpoints.
+- **Offline single-mic decoupling & per-preset key isolation (`lib/call.dart`, `lib/settings.dart`, `lib/pages.dart`)**: Offline microphone sessions no longer require an app-picker selection or trigger call-injection/TTS paths, speech API keys are isolated per preset (`speech_key_<id>`), and sound-check prompts adapt to the active speech provider.
+- **Privacy-tiered diagnostics & log export (`lib/diagnostics.dart`, `lib/diagnostics_ui.dart`)**: Added Voxt-style crash-safe JSONL diagnostics with unconditional secret/path/email/URL redaction, opt-in transcript text toggle (default OFF), acoustic health metrics (`lowVolume`, `zeroGated`, `clipping`, `lowSNR`), and one-tap export under **Settings → 关于 → 诊断与日志**.
+
+## v0.4.3
+
+CI determinism fix for async memory saves and clean Go workflow setup.
+
+- **Test reliability**: Wait for async memory persistence before asserting `agent.saved` in `test/call_test.dart` so slower CI runners never hit a disk-write race.
+- **CI hygiene**: Set `cache: false` on `actions/setup-go@v5` to eliminate the missing root `go.sum` cache warning.
+
+## v0.4.2
+
+Adaptive multi-ABI Android APK releases, permanent open-source release signing (`CN=Jingtao Wang, OU=KotoTalk, O=jingtao.io`), author attribution, and mandatory CI behavioral, UI, and privacy gates.
+
+- **Adaptive Android APK packaging & checksums**: Releases now publish both `KotoTalk-vX.Y.Z-android-universal.apk` (`arm64-v8a`, `armeabi-v7a`, and `x86_64`) for broad Android 12+ device compatibility and `KotoTalk-vX.Y.Z-android-arm64-v8a.apk` for smaller modern phone installs, along with `SHA256SUMS.txt`.
+- **Permanent isolated open-source signing**: Releases are signed with a dedicated KotoTalk keystore carrying only public attribution (`CN=Jingtao Wang, OU=KotoTalk, O=jingtao.io`, zero personal contact details) stored solely in GitHub Actions Secrets so users can upgrade seamlessly.
+- **Author attribution**: Added `Jingtao Wang` and `https://jingtao.io` to Settings → 关于, `README.md`, and the bundled KotoTalk license entry.
+- **CI behavioral, UI & privacy gates**: Added `.github/workflows/ci.yml` and gated `.github/workflows/release-apk.yml` behind `flutter analyze`, full Flutter behavioral and UI widget tests, `koto_core` tests, `bench-kototalk.sh`, Go DSP tests, a privacy leak scan, and `apksigner verify --print-certs`.
+
+## v0.4.1
+
+Bundled offline brand icons, in-app open-source licenses and third-party trademark notices, Android 15 emulator screenshots in `README.md`, and Ubuntu CI Gradle build fix.
+
+- **Bundled offline brand icons (`assets/brands/`, `lib/brand_icon.dart`)**: Added 37 stripped offline PNG brand icons wired into speech presets, LLM presets, MCP connectors, onboarding steps, and Settings rows, with a calm monochrome fallback glyph for custom hosts.
+- **In-app open-source licenses & trademark notices (`lib/licenses.dart`)**: Added a searchable Voxt-monochrome `开源许可与商标声明` screen under Settings → 关于 covering KotoTalk, KotoCore, Voxt (SGLang-Omni), Shizuku-API, GTCRN, `flutter_agent_harness`, all Flutter/Dart dependency licenses (`showLicensePage`), and 35 third-party trademark owners. Updated `THIRD_PARTY_NOTICES.md`.
+- **Provider-neutral first-run Home prompt**: When record-only mode has no speech API key configured yet, Home now guides users to configure any of the 16 speech providers rather than naming a single vendor.
+- **README screenshots & CI release fix**: Added 4 real Android 15 emulator screenshots to `README.md`, upgraded `setup-java` to `v5`, and removed macOS-pinned `android/gradle/verification-metadata.xml` inside the ephemeral Linux CI runner before building the release `arm64-v8a` APK.
+
+## v0.4.0
+
+Voxt monochrome paper-and-ink UI, zero-Shizuku Android audio capture, universal lock-screen glance, 6-step resumable onboarding, full 16 ASR / 24 LLM / 12 MCP provider parity, approval-gated live MCP actions, and GitHub Releases `arm64-v8a` APK workflow.
+
+- **Voxt monochrome Paper & Ink theme (`packages/koto_ui`)**: Updated light (`#F7F7F7` paper canvas, `#FFFFFF` elevated cards, `#EBEBEB` `0.5pt` hairlines, `#111111` ink) and dark (`#151515` obsidian canvas, `#1C1C1C` cards, `#2B2B2B` hairlines, `#F2F2F2` ink) palettes for native Android Material 3 tonal clarity without fake blur overhead.
+- **Self-contained zero-Shizuku Android capture**: Added everyday microphone capture (`VOICE_RECOGNITION` with pure-Kotlin 80 Hz 4th-order Butterworth HPF, speech-gated soft AGC, and `-1 dBFS` peak limiter), optional `MediaProjection` + `AudioPlaybackCapture` internal playback recording (media/courses/podcasts), and optional minimal `CallAccessibilityService` concurrent speakerphone VoIP capture (survives reboot, zero UI scraping). Existing Shizuku call-audio capture and injection remain available in Settings for advanced headphone VoIP users.
+- **Universal Android lock-screen glance (`packages/koto_core` `LiveGlanceSnapshot`)**: Cross-platform glance snapshot rendered on Android via `InboxStyle` ongoing lock-screen notifications with privacy redaction (`锁屏显示实时内容`), `标重点` / `停止` actions, Android 16+ `Live Updates` promotion when supported, and optional read-only `setShowWhenLocked` companion mode.
+- **Full Voxt-parity provider ecosystem**: Added 16 cloud ASR presets (`lib/speech_providers.dart` with chunked WAV multipart and chat-audio adapters plus live connection tests), 24 LLM presets (`lib/llm.dart` including Anthropic `/v1/messages`, OpenRouter headers, and keyless local servers), and 12 curated MCP connectors (`lib/connectors_catalog.dart` + quick-add presets in `McpServersPage`).
+- **6-step resumable onboarding & approval-gated mid-meeting actions**: Added `OnboardingFlowPage` (auto-skipped for existing users, replayable from Settings) and `propose_action` in `Agent` so mid-meeting MCP tasks/schedule updates queue for explicit confirmation before executing.
+- **Automated `arm64-v8a` APK releases**: Added `.github/workflows/release-apk.yml` to build and attach signed `arm64-v8a` APKs on every `v*` tag release.
+
+## v0.3.0
+
+Pi-style live agent loop, keyless web verification, read-only external MCP lookup, and live verification cards.
+
+- **Pi-style agent runtime (`flutter_agent_harness: 1.0.927`, MIT)**: Migrated KotoTalk's live call and meeting agent onto the pure-Dart `flutter_agent_harness` agent loop (zero native plugins, tree-shaken in release builds) for multi-step tool execution, mid-run `steer()` redirection, and immediate `abort()` cancellation.
+- **Keyless live web verification**: Added `web_search` (keyless DuckDuckGo by default, with optional keyed provider support) and `web_fetch` with strict mobile guardrails (6s timeout, max 4 results, 128 KB page cap, 8,000-character excerpt cap, and 32K context window cap). Controlled via the `开会时允许联网核对` toggle in Settings.
+- **Read-only external MCP lookup in live calls**: Exposed user-configured MCP servers as a read-only `query_mcp` tool during live calls and meetings (6s timeout, 4,000-character output cap) so the assistant can check workspace docs, CRM records, or calendars on demand.
+- **Calm live status and verified reference cards**: Added a single-line micro-status bar (`正在联网搜索…`, `正在核对网页…`, `正在查阅历史通话…`, `正在查询外部资料…`) with one-tap cancellation, plus a `核对与参考` section in the live summary panel showing verified or disputed labels and source citation chips.
+- **Immediate tool UI updates and test coverage**: Updated local action tools to notify listeners immediately when drafts or notes are created, capped exhausted past-call lookups cleanly, wrapped event stream cancellation for deterministic `FakeAsync` widget tests, and added end-to-end integration and 100-turn stress tests (`test/harness_integration_test.dart`).
+
+## v0.2.0
+
+Story-first monochrome redesign, live meeting summaries, domestic Chinese LLMs, progressive user memory, and adaptive noise suppression.
+
+- **Story-first monochrome UI**: Clean 3-tab navigation (`对话`, `记录`, `设置`), calm top language pill, interactive Hero Orb, unified light/dark 10-step neutral palette with WCAG AA contrast, zero decorative status dots, and zero pricing clutter on primary screens.
+- **Record and summarize without forced translation**: Single-language calls and offline meetings can record and generate live summaries directly without translating or injecting audio. Detected calls offer one-tap switching between record-only and two-way translation.
+- **Live meeting summary**: Rolling summary tab (`实时总结`) inside every active conversation (offline mic, headset, VoIP, and carrier calls) showing topic, key points, decisions, action items, open questions, and personalized follow-up questions.
+- **Domestic Chinese and global LLM presets**: Added DeepSeek, Qwen (China and international), Doubao (Volcengine Ark with editable endpoint ID), Zhipu GLM, Kimi (Moonshot), MiniMax, SiliconFlow, OpenAI, official Sign in with ChatGPT, and custom OpenAI-compatible endpoints, with automatic fallback when a gateway rejects `response_format`.
+- **Progressive categorized user memory**: Structured categories (`身份与工作`, `强项`, `弱点与易忽略点`, `沟通偏好`, `长期关注`, `其他`), post-call reflection, private in-call coaching cues, and transparent grouped editing/deletion in Settings.
+- **Adaptive audio DSP and routing**: Pure-Go `native/koto_dsp` (4th-order Butterworth HPF, lazy SNR-gated GTCRN denoiser, soft normalizer, and -1 dBFS peak limiter), Android hardware `NoiseSuppressor` attachment, `VOICE_RECOGNITION` vs `VOICE_COMMUNICATION` profile switching, and live stationary-noise detection (`LiveNoiseMonitor`) driving a conditional `已开启自适应降噪` pill.
+
+## v0.1.0
+
+Initial open-source release of KotoTalk under the Apache-2.0 License.
+
+- Real-time bidirectional call translation, live bilingual caption overlay, and post-call summaries with clickable timestamp citations.
+- Steerable AI call agent supporting both Soniox Omnio (`omnio-v1`) and OpenAI-compatible LLMs, with human steering, approval gates, one-tap takeover, and handback.
+- Official **Sign in with ChatGPT** OAuth 2.0 + PKCE dynamic client registration flow calling the public OpenAI Responses API (`https://api.openai.com/v1/responses`).
+- Android Shizuku call-audio engine (`packages/koto_call_audio/`) with low-latency pre-warmed TTS pipelining and `kotobench/1` telemetry waterfall.
+- Streamable HTTP MCP client for pushing call notes and Markdown exports to external tools.
+- Builds `libkotocore` from source via `./scripts/build-kotocore.sh` (no prebuilt native binaries checked in).

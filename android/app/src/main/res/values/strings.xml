@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_desc">仅用于在微信语音或腾讯会议外放通话时允许 KotoTalk 并发读取麦克风声音，不读取任何屏幕文字。</string>
+</resources>
