@@ -393,6 +393,12 @@ void main() {
         home: SettingsPage(settings: settings, phone: phone),
       ),
     );
+    final adv = find.byKey(const ValueKey('settings-advanced-experiments'));
+    await tester.scrollUntilVisible(adv, 300);
+    await tester.ensureVisible(adv);
+    await tester.pumpAndSettle();
+    await tester.tap(adv);
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('合计'), 300);
     expect(find.textContaining('累计费用（3 通'), findsOneWidget);
     expect(find.text(r'$0.14'), findsOneWidget);
@@ -522,10 +528,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.translate, isFalse);
     expect(find.text('自动识别所有语言'), findsOneWidget);
-    // Close mode sheet, open Parts sheet to verify speak/read are hidden.
-    Navigator.of(tester.element(find.text('自动识别所有语言'))).pop();
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('pill-parts')));
+    // Open Parts sheet directly from the mode sheet to verify speak/read are hidden.
+    await tester.tap(find.byKey(const ValueKey('sheet-open-parts')));
     await tester.pumpAndSettle();
     for (final part in [partSpeak, partRead]) {
       expect(find.byKey(ValueKey('part-$part')), findsNothing);
@@ -716,7 +720,7 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             theme: uiTheme(Brightness.light),
-            home: SettingsPage(
+            home: AdvancedExperimentsPage(
               settings: settings,
               phone: phone,
               inCall: inCall,
@@ -747,7 +751,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView), const Offset(0, 5000));
       await tester.pumpAndSettle();
-      expect(find.text('对方听到的'), findsOneWidget);
+      expect(find.text('跨设备音频接力（实验）'), findsOneWidget);
       expect(find.text('预览字幕条'), findsNothing);
       expect(phone.previews, [true, true]);
       await tester.pumpWidget(const SizedBox());

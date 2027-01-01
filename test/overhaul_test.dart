@@ -171,15 +171,15 @@ void main() {
       // Defaults to auto language detection!
       expect(find.textContaining('自动识别 → 中文'), findsWidgets);
 
-      // Recent calls appear on home with quick Copy and Share buttons.
-      expect(find.byKey(const ValueKey('recent-call-2')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('recent-copy-2')));
-      await tester.pump();
-      expect(phone.copied.single, contains('东京客户技术对接'));
-
-      await tester.tap(find.byKey(const ValueKey('recent-share-2')));
-      await tester.pump();
-      expect(phone.shared.single, contains('东京客户技术对接'));
+      // Home stays clean: recent history lives in the 记录 tab.
+      expect(find.byKey(const ValueKey('recent-call-2')), findsNothing);
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('nav-tab-records')));
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+      });
+      await tester.pumpAndSettle();
+      expect(find.textContaining('东京客户技术对接'), findsWidgets);
     });
   });
 

@@ -152,13 +152,7 @@ class _HomePageState extends State<HomePage> {
   List<CallRecord> _recent = const [];
   bool _wasRunning = false;
 
-  /// What this call is about; only the agent reads it.
-  final _topic = TextEditingController();
-
-  /// Whether to start directly in autonomous AI Agent call mode.
-  bool _startAutonomous = false;
-
-  /// Active bottom tab: 0 = 对话, 1 = 记录, 2 = 设置.
+  /// Active bottom tab: 0 = 开始, 1 = 记录, 2 = 设置.
   int _tab = 0;
 
   @override
@@ -204,7 +198,6 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     widget.call.removeListener(_onCallChanged);
     unawaited(_sub?.cancel());
-    _topic.dispose();
     super.dispose();
   }
 
@@ -214,17 +207,11 @@ class _HomePageState extends State<HomePage> {
       _starting = true;
       _startError = null;
     });
-    final why = await widget.call.start(
-      topic: widget.settings.aiCallReady ? _topic.text : '',
-      initialControlMode: _startAutonomous && widget.settings.aiCallReady
-          ? CallControlMode.agentAuto
-          : CallControlMode.humanTranslated,
-    );
+    final why = await widget.call.start();
     if (!mounted) return;
     setState(() {
       _starting = false;
       _startError = why;
-      if (why == null) _topic.clear();
     });
   }
 
@@ -305,6 +292,16 @@ class _HomePageState extends State<HomePage> {
                         )
                       else
                         _LanguageBar(s),
+                      Cell(
+                        key: const ValueKey('sheet-open-parts'),
+                        title: '通话功能开关',
+                        detail: '选择识别自己、对方或语音合成等环节',
+                        chevron: true,
+                        onTap: () {
+                          Navigator.pop(ctx);
+                          unawaited(_showPartsSheet(context));
+                        },
+                      ),
                     ],
                   ),
                   GroupFooter(
@@ -357,97 +354,6 @@ class _HomePageState extends State<HomePage> {
         },
       ),
     );
-  }
-
-  Future<void> _showDialPhoneSheet(BuildContext context) async {
-    final s = widget.settings;
-    final numCtrl = TextEditingController();
-    final canStart =
-        !_starting &&
-        _state.missingFor(s.captureMode) == null &&
-        s.speechReady &&
-        !s.localNeedsExplicitLanguage &&
-        (!_startAutonomous || s.aiCallReady);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) {
-        final c = UiColors.of(ctx);
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            UiSpace.l,
-            0,
-            UiSpace.l,
-            MediaQuery.viewInsetsOf(ctx).bottom + 28,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '拨打电话',
-                  style: _text(ctx, UiType.item, weight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _startAutonomous
-                      ? '输入号码后将拉起拨号，接通即可由 AI 替你对话。'
-                      : '输入号码后将拉起拨号，接通即可开始。',
-                  style: _text(ctx, UiType.small, muted: true),
-                ),
-                const SizedBox(height: UiSpace.m),
-                Group(
-                  children: [
-                    FieldCell(
-                      label: '电话号码',
-                      controller: numCtrl,
-                      hint: '例如 03-1234-5678 或 +81...',
-                    ),
-                    if (_startAutonomous)
-                      Cell(
-                        title: '要办的事',
-                        value: _topic.text.trim().isEmpty
-                            ? '未填写'
-                            : _topic.text.trim(),
-                        detail: _topic.text.trim().isEmpty
-                            ? '建议先写明时间、人数或姓名'
-                            : null,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: UiSpace.m),
-                if (!canStart)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: UiSpace.s),
-                    child: Text(
-                      _startAutonomous && !s.aiCallReady
-                          ? '请先在设置中登录 AI 助手，或开启 Soniox Omnio。'
-                          : '请先完成首页下方的设置项。',
-                      style: TextStyle(fontSize: UiType.small, color: c.red),
-                    ),
-                  ),
-                Button(
-                  canStart ? '去拨号' : '打开拨号盘',
-                  primary: true,
-                  expand: true,
-                  onPressed: () async {
-                    final number = numCtrl.text.trim();
-                    if (number.isEmpty) return;
-                    Navigator.pop(ctx);
-                    if (canStart) {
-                      await _start();
-                    }
-                    await widget.native.dialPhone(number);
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    numCtrl.dispose();
   }
 
   String _modeLangSummary(CallSettings s) {
@@ -602,7 +508,7 @@ class _HomePageState extends State<HomePage> {
                     key: const ValueKey('nav-tab-talk'),
                     icon: Icons.mic_none_rounded,
                     activeIcon: Icons.mic_rounded,
-                    label: '对话',
+                    label: '开始',
                     active: _tab == 0,
                     onTap: () => setState(() => _tab = 0),
                   ),
@@ -725,11 +631,8 @@ class _HomePageState extends State<HomePage> {
         (label: '悬浮字幕权限', onTap: widget.native.openOverlaySettings),
     ];
 
-    final recentCalls = _mergedRecent(call);
     final orbLabel = _starting
         ? '正在开始…'
-        : _startAutonomous
-        ? '开始 AI 代打'
         : st.inPhoneCall
         ? (s.translate ? '接入通话翻译' : '接入通话记录')
         : !s.translate
@@ -737,456 +640,303 @@ class _HomePageState extends State<HomePage> {
         : s.speakForMe
         ? '开始通话翻译'
         : '开始实时字幕';
-    final orbSub = _startAutonomous
-        ? 'AI 替你对话，随时可插话或接管'
-        : !s.translate
-        ? '原声记录并实时总结，不翻译'
+    final orbSub = !s.translate
+        ? '实时识别，并在同一条时间线整理要点'
         : s.speakForMe
         ? '你说${languageName(s.myLanguage)}，对方听外语'
         : '实时看双语字幕，不改你的麦克风';
-    final hasTopic = _topic.text.trim().isNotEmpty;
 
-    return Column(
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(UiSpace.l, UiSpace.s, UiSpace.l, UiSpace.l),
-            child: Column(
-              key: const ValueKey('hero-start-card'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 1. Quiet top language/mode pill (supports record-only without translation).
-                Center(
-                  child: _QuickMetaPill(
-                    key: const ValueKey('pill-mode-lang'),
-                    icon: s.translate ? Icons.language_rounded : Icons.mic_none_rounded,
-                    label: _modeLangSummary(s),
-                    onTap: () => unawaited(_showModeAndLanguageSheet(context)),
-                  ),
-                ),
-
-                // 2. Passive call-detected context strip (user picks record-only vs translate naturally).
-                if (st.inPhoneCall) ...[
-                  const SizedBox(height: UiSpace.m),
-                  Container(
-                    key: const ValueKey('call-detected-strip'),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: c.surfaceSubtle,
-                      borderRadius: BorderRadius.circular(UiRadius.group),
-                      border: Border.all(color: c.line, width: uiHairline),
-                    ),
-                    child: Wrap(
-                      spacing: UiSpace.s,
-                      runSpacing: UiSpace.xs,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.phone_in_talk_outlined, size: 16, color: c.text),
-                            const SizedBox(width: 8),
-                            Text(
-                              '检测到通话中',
-                              style: _text(context, UiType.small, weight: FontWeight.w600),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _ChoiceChipFlat(
-                              key: const ValueKey('call-mode-record'),
-                              label: '仅记录',
-                              selected: !s.translate,
-                              onTap: () => unawaited(() async {
-                                setState(() => _startAutonomous = false);
-                                await s.setTranslate(false);
-                                await s.setSpeakForMe(false);
-                              }()),
-                            ),
-                            const SizedBox(width: 6),
-                            _ChoiceChipFlat(
-                              key: const ValueKey('call-mode-translate'),
-                              label: '双向翻译',
-                              selected: s.translate,
-                              onTap: () => unawaited(() async {
-                                await s.setTranslate(true);
-                                await s.setSpeakForMe(true);
-                              }()),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                // 3. Persistent Story-First Hero Orb (never a dead disabled button).
-                const SizedBox(height: 36),
-                Center(
-                  child: Semantics(
-                    button: true,
-                    label: orbLabel,
-                    child: InkWell(
-                      key: const ValueKey('hero-start-button'),
-                      borderRadius: BorderRadius.circular(UiRadius.sheet),
-                      onTap: _starting
-                          ? null
-                          : () {
-                              if (ready && (!_startAutonomous || s.aiCallReady)) {
-                                unawaited(_start());
-                              } else if (blocker != null) {
-                                blocker.onTap();
-                              } else if (_startAutonomous && !s.aiCallReady) {
-                                unawaited(_open(_settingsPage()));
-                              }
-                            },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: UiSpace.l,
-                          vertical: UiSpace.s,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 112,
-                              height: 112,
-                              decoration: BoxDecoration(
-                                color: c.text,
-                                shape: BoxShape.circle,
-                                border: ready
-                                    ? null
-                                    : Border.all(
-                                        color: c.line.withValues(alpha: 0.6),
-                                        width: 1,
-                                      ),
-                              ),
-                              child: Center(
-                                child: _starting
-                                    ? SizedBox.square(
-                                        dimension: 28,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.5,
-                                          color: c.onText,
-                                        ),
-                                      )
-                                    : Icon(
-                                        _startAutonomous
-                                            ? Icons.smart_toy_outlined
-                                            : s.translate
-                                            ? Icons.translate_rounded
-                                            : Icons.mic_rounded,
-                                        size: 38,
-                                        color: c.onText,
-                                      ),
-                              ),
-                            ),
-                            const SizedBox(height: UiSpace.l),
-                            Text(
-                              orbLabel,
-                              textAlign: TextAlign.center,
-                              style: _text(
-                                context,
-                                UiType.title,
-                                weight: FontWeight.w600,
-                              ).copyWith(letterSpacing: -0.3),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  orbSub,
-                  textAlign: TextAlign.center,
-                  style: _text(context, UiType.body, muted: true),
-                ),
-
-                // 4. Flat quiet utility links (no heavy 2x2 grid or nested cards).
-                const SizedBox(height: UiSpace.l),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: UiSpace.s,
-                  runSpacing: UiSpace.xs,
-                  children: [
-                    _QuickMetaPill(
-                      key: const ValueKey('pill-parts'),
-                      icon: Icons.tune_rounded,
-                      label: '通话设置',
-                      onTap: () => unawaited(_showPartsSheet(context)),
-                    ),
-                    if (!Platform.isIOS)
-                      _QuickMetaPill(
-                        key: const ValueKey('hero-dial-phone-button'),
-                        icon: Icons.call_outlined,
-                        label: '拨号',
-                        onTap: () => unawaited(_showDialPhoneSheet(context)),
-                      ),
-                  ],
-                ),
-
-                if ((_startError ?? call.problem) case final why?) ...[
-                  const SizedBox(height: UiSpace.m),
-                  Note(
-                    _startError ?? '上一通停了：$why',
-                    tone: NoteTone.error,
-                  ),
-                ],
-
-                // 5. Single calm setup banner when something is missing.
-                if (blocker != null || optionalPerms.isNotEmpty) ...[
-                  const SizedBox(height: UiSpace.xl),
-                  Container(
-                    key: const ValueKey('setup-banner'),
-                    padding: const EdgeInsets.all(UiSpace.m),
-                    decoration: BoxDecoration(
-                      color: c.group,
-                      borderRadius: BorderRadius.circular(UiRadius.group),
-                      border: Border.all(
-                        color: blocker != null ? c.red.withValues(alpha: 0.4) : c.line,
-                        width: uiHairline,
-                      ),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (blocker != null)
-                          InkWell(
-                            onTap: blocker.onTap,
-                            borderRadius: BorderRadius.circular(UiRadius.control),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    Icons.info_outline_rounded,
-                                    size: 20,
-                                    color: c.red,
-                                  ),
-                                  const SizedBox(width: UiSpace.m),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          blocker.title,
-                                          style: _text(
-                                            context,
-                                            UiType.body,
-                                            weight: FontWeight.w600,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          blocker.detail,
-                                          style: _text(
-                                            context,
-                                            UiType.small,
-                                            muted: true,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  const SizedBox(width: UiSpace.s),
-                                  Text(
-                                    blocker.action,
-                                    style: _text(
-                                      context,
-                                      UiType.body,
-                                      weight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    size: 18,
-                                    color: c.faint,
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        if (blocker != null && optionalPerms.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: UiSpace.s),
-                            child: Divider(
-                              height: uiHairline,
-                              thickness: uiHairline,
-                              color: c.line,
-                            ),
-                          ),
-                        if (optionalPerms.isNotEmpty)
-                          Wrap(
-                            spacing: UiSpace.s,
-                            runSpacing: UiSpace.s,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              Text(
-                                '可选增强：',
-                                style: _text(context, UiType.small, muted: true),
-                              ),
-                              for (final p in optionalPerms)
-                                PillChip(label: p.label, onTap: p.onTap),
-                            ],
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-
-                if (st.workProfile)
-                  const GroupFooter('这是工作资料里的通话翻译，设置、记录和助手记得的事都与个人资料分开。'),
-
-                // 6. Compact recent conversations for 1-tap copy & share.
-                if (recentCalls.isNotEmpty) ...[
-                  const SizedBox(height: UiSpace.xl),
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: UiSpace.s),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '最近对话',
-                            style: _text(
-                              context,
-                              UiType.small,
-                              muted: true,
-                              weight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        Link(
-                          '全部记录',
-                          inline: true,
-                          onPressed: () => setState(() => _tab = 1),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Group(
-                    children: [
-                      for (final r in recentCalls)
-                        _RecentCallRow(
-                          record: r,
-                          writing: call.writingMinutes && call.last?.id == r.id,
-                          onOpen: () => unawaited(
-                            _open(
-                              RecordPage(
-                                record: r,
-                                call: call,
-                                settings: s,
-                                native: widget.native,
-                                cacheDir: widget.cacheDir,
-                                mcpTransport: widget.mcpTransport,
-                              ),
-                            ),
-                          ),
-                          onCopy: () async {
-                            await widget.native.copy(renderCallSummaryText(r));
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('已复制纪要内容')),
-                              );
-                            }
-                          },
-                          onShare: () => unawaited(
-                            widget.native.share(r.title, renderCallSummaryText(r)),
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        // 7. Calm bottom AI handoff / meeting context bar.
-        Container(
-          padding: const EdgeInsets.fromLTRB(UiSpace.l, 8, UiSpace.l, 10),
-          decoration: BoxDecoration(
-            color: c.background,
-            border: Border(top: BorderSide(color: c.line, width: uiHairline)),
+    return LayoutBuilder(
+      builder: (context, box) => SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(UiSpace.l, UiSpace.m, UiSpace.l, UiSpace.xl),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(0, box.maxHeight - UiSpace.m - UiSpace.xl),
           ),
           child: Column(
-            mainAxisSize: MainAxisSize.min,
+            key: const ValueKey('hero-start-card'),
+            mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (hasTopic || _startAutonomous) ...[
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
+              // 1. Quiet top language/mode pill (supports record-only without translation).
+              Center(
+                child: _QuickMetaPill(
+                  key: const ValueKey('pill-mode-lang'),
+                  icon: s.translate ? Icons.language_rounded : Icons.mic_none_rounded,
+                  label: _modeLangSummary(s),
+                  onTap: () => unawaited(_showModeAndLanguageSheet(context)),
+                ),
+              ),
+
+              // 2. Passive call-detected context strip (user picks record-only vs translate naturally).
+              if (st.inPhoneCall) ...[
+                const SizedBox(height: UiSpace.m),
+                Container(
+                  key: const ValueKey('call-detected-strip'),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: c.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(UiRadius.group),
+                    border: Border.all(color: c.line, width: uiHairline),
+                  ),
+                  child: Wrap(
+                    spacing: UiSpace.s,
+                    runSpacing: UiSpace.xs,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      _ChoiceChipFlat(
-                        key: const ValueKey('hero-autonomous-toggle'),
-                        label: _startAutonomous ? '由 AI 代打（已开）' : '仅作为背景提示',
-                        selected: _startAutonomous,
-                        onTap: () => setState(() => _startAutonomous = !_startAutonomous),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.phone_in_talk_outlined, size: 16, color: c.text),
+                          const SizedBox(width: 8),
+                          Text(
+                            '检测到通话中',
+                            style: _text(context, UiType.small, weight: FontWeight.w600),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _startAutonomous
-                              ? (s.aiCallReady ? '接通后 AI 会自动对话' : '请先在设置中配置模型')
-                              : '开始后私下给助手参考',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _text(context, UiType.small, muted: true),
-                        ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _ChoiceChipFlat(
+                            key: const ValueKey('call-mode-record'),
+                            label: '仅记录',
+                            selected: !s.translate,
+                            onTap: () => unawaited(() async {
+                              await s.setTranslate(false);
+                              await s.setSpeakForMe(false);
+                            }()),
+                          ),
+                          const SizedBox(width: 6),
+                          _ChoiceChipFlat(
+                            key: const ValueKey('call-mode-translate'),
+                            label: '双向翻译',
+                            selected: s.translate,
+                            onTap: () => unawaited(() async {
+                              await s.setTranslate(true);
+                              await s.setSpeakForMe(true);
+                            }()),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ],
-              TextField(
-                key: const ValueKey('hero-ai-topic'),
-                controller: _topic,
-                maxLines: 2,
-                minLines: 1,
-                style: _text(context, UiType.body),
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: c.surfaceSubtle,
-                  hintText: '写下会议背景，或让 AI 帮你打电话…',
-                  hintStyle: _text(context, UiType.small, muted: true),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: c.line, width: uiHairline),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: c.line, width: uiHairline),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                    borderSide: BorderSide(color: c.text, width: uiHairline),
-                  ),
-                  suffixIcon: hasTopic
-                      ? IconButton(
-                          tooltip: '清空',
-                          icon: Icon(Icons.close_rounded, size: 16, color: c.muted),
-                          onPressed: () {
-                            _topic.clear();
-                            setState(() => _startAutonomous = false);
+
+              // 3. Single primary Story-First Hero Orb.
+              const SizedBox(height: 28),
+              Center(
+                child: Semantics(
+                  button: true,
+                  label: orbLabel,
+                  child: InkWell(
+                    key: const ValueKey('hero-start-button'),
+                    borderRadius: BorderRadius.circular(UiRadius.sheet),
+                    onTap: _starting
+                        ? null
+                        : () {
+                            if (ready) {
+                              unawaited(_start());
+                            } else if (blocker != null) {
+                              blocker.onTap();
+                            }
                           },
-                        )
-                      : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: UiSpace.l,
+                        vertical: UiSpace.s,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 128,
+                            height: 128,
+                            decoration: BoxDecoration(
+                              color: c.text,
+                              shape: BoxShape.circle,
+                              border: ready
+                                  ? null
+                                  : Border.all(
+                                      color: c.line.withValues(alpha: 0.6),
+                                      width: 1,
+                                    ),
+                            ),
+                            child: Center(
+                              child: _starting
+                                  ? SizedBox.square(
+                                      dimension: 28,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.5,
+                                        color: c.onText,
+                                      ),
+                                    )
+                                  : Icon(
+                                      s.translate
+                                          ? Icons.translate_rounded
+                                          : Icons.mic_rounded,
+                                      size: 40,
+                                      color: c.onText,
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: UiSpace.l),
+                          Text(
+                            orbLabel,
+                            textAlign: TextAlign.center,
+                            style: _text(
+                              context,
+                              UiType.title,
+                              weight: FontWeight.w600,
+                            ).copyWith(letterSpacing: -0.3),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
+              const SizedBox(height: 4),
+              Text(
+                orbSub,
+                textAlign: TextAlign.center,
+                style: _text(context, UiType.body, muted: true),
+              ),
+
+              if (blocker == null && optionalPerms.isEmpty) ...[
+                const SizedBox(height: 24),
+                Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: c.surfaceSubtle,
+                      borderRadius: BorderRadius.circular(UiRadius.pill),
+                    ),
+                    child: Text(
+                      '需要翻译或外放通话时，点上方胶囊切换',
+                      style: _text(context, UiType.small, muted: true),
+                    ),
+                  ),
+                ),
+              ],
+
+              if ((_startError ?? call.problem) case final why?) ...[
+                const SizedBox(height: UiSpace.m),
+                Note(
+                  _startError ?? '上一通停了：$why',
+                  tone: NoteTone.error,
+                ),
+              ],
+
+              // 4. Single calm setup banner only when something is missing.
+              if (blocker != null || optionalPerms.isNotEmpty) ...[
+                const SizedBox(height: UiSpace.xl),
+                Container(
+                  key: const ValueKey('setup-banner'),
+                  padding: const EdgeInsets.all(UiSpace.m),
+                  decoration: BoxDecoration(
+                    color: c.group,
+                    borderRadius: BorderRadius.circular(UiRadius.group),
+                    border: Border.all(
+                      color: blocker != null ? c.red.withValues(alpha: 0.4) : c.line,
+                      width: uiHairline,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (blocker != null)
+                        InkWell(
+                          onTap: blocker.onTap,
+                          borderRadius: BorderRadius.circular(UiRadius.control),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 20,
+                                  color: c.red,
+                                ),
+                                const SizedBox(width: UiSpace.m),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        blocker.title,
+                                        style: _text(
+                                          context,
+                                          UiType.body,
+                                          weight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        blocker.detail,
+                                        style: _text(
+                                          context,
+                                          UiType.small,
+                                          muted: true,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: UiSpace.s),
+                                Text(
+                                  blocker.action,
+                                  style: _text(
+                                    context,
+                                    UiType.body,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: c.faint,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (blocker != null && optionalPerms.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: UiSpace.s),
+                          child: Divider(
+                            height: uiHairline,
+                            thickness: uiHairline,
+                            color: c.line,
+                          ),
+                        ),
+                      if (optionalPerms.isNotEmpty)
+                        Wrap(
+                          spacing: UiSpace.s,
+                          runSpacing: UiSpace.s,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              '可选增强：',
+                              style: _text(context, UiType.small, muted: true),
+                            ),
+                            for (final p in optionalPerms)
+                              PillChip(label: p.label, onTap: p.onTap),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+
+              if (st.workProfile)
+                const GroupFooter('这是工作资料里的通话翻译，设置、记录和助手记得的事都与个人资料分开。'),
             ],
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -1330,95 +1080,6 @@ class _QuickMetaPill extends StatelessWidget {
   }
 }
 
-class _RecentCallRow extends StatelessWidget {
-  const _RecentCallRow({
-    required this.record,
-    required this.writing,
-    required this.onOpen,
-    required this.onCopy,
-    required this.onShare,
-  });
-
-  final CallRecord record;
-  final bool writing;
-  final VoidCallback onOpen;
-  final VoidCallback onCopy;
-  final VoidCallback onShare;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final r = record;
-    final preview = r.minutes?.keyPoints.firstOrNull?.text;
-    return InkWell(
-      key: ValueKey('recent-call-${r.id}'),
-      onTap: onOpen,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(UiSpace.l, 12, UiSpace.s, 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    r.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _text(
-                      context,
-                      UiType.body,
-                      weight: FontWeight.w500,
-                    ).copyWith(height: 1.35),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    [
-                      dateOf(r.startedAt),
-                      r.languages,
-                      clockOf(r.durationMs),
-                      if (writing) '整理中…',
-                    ].join('，'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: _text(context, UiType.small, muted: true).copyWith(
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  if (preview != null && preview != r.title) ...[
-                    const SizedBox(height: 3),
-                    Text(
-                      preview,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _text(context, UiType.small, muted: true),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            IconButton(
-              key: ValueKey('recent-copy-${r.id}'),
-              tooltip: '复制',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.copy_outlined, size: 16, color: c.muted),
-              onPressed: onCopy,
-            ),
-            IconButton(
-              key: ValueKey('recent-share-${r.id}'),
-              tooltip: '分享',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.share_outlined, size: 16, color: c.muted),
-              onPressed: onShare,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 我说 X ⇄ 对方说 Y, as in translation apps' language bar: each side opens
 /// its own list, the middle swaps them (when not auto).
 class _LanguageBar extends StatelessWidget {
@@ -1526,7 +1187,6 @@ class RunningView extends StatefulWidget {
 
 class _RunningViewState extends State<RunningView> {
   final _ask = TextEditingController();
-  bool _showingSummary = false;
 
   @override
   void dispose() {
@@ -1609,7 +1269,12 @@ class _RunningViewState extends State<RunningView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([widget.call, widget.settings]),
+    builder: (context, _) => _buildRunning(context),
+  );
+
+  Widget _buildRunning(BuildContext context) {
     final call = widget.call, s = widget.settings, st = call.status;
     final c = context.colors;
     final agent = call.agent;
@@ -1678,6 +1343,14 @@ class _RunningViewState extends State<RunningView> {
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: c.red,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
                           Text(
                             clockOf(call.callMs),
                             style: _text(
@@ -1733,41 +1406,6 @@ class _RunningViewState extends State<RunningView> {
                     ],
                   ),
                 ),
-                const SizedBox(width: UiSpace.s),
-                Button(
-                  '结束',
-                  primary: true,
-                  destructive: true,
-                  onPressed: () => unawaited(call.stop()),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SegmentedToggle<bool>(
-                    value: _showingSummary,
-                    onChanged: (v) => setState(() => _showingSummary = v),
-                    options: const [
-                      SegmentedOption<bool>(
-                        key: ValueKey('live-tab-transcript'),
-                        value: false,
-                        icon: Icons.subtitles_outlined,
-                        label: '实况',
-                      ),
-                      SegmentedOption<bool>(
-                        key: ValueKey('live-tab-summary'),
-                        value: true,
-                        icon: Icons.summarize_outlined,
-                        label: '实时总结',
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: UiSpace.s),
                 IconButton(
                   key: const ValueKey('live-parts-sheet-btn'),
                   tooltip: '通话功能开关',
@@ -1779,10 +1417,17 @@ class _RunningViewState extends State<RunningView> {
                   onPressed: () =>
                       unawaited(_showLivePartsSheet(context, s, st.headset)),
                 ),
+                const SizedBox(width: UiSpace.s),
+                Button(
+                  '结束',
+                  primary: true,
+                  destructive: true,
+                  onPressed: () => unawaited(call.stop()),
+                ),
               ],
             ),
           ),
-          if (!_showingSummary && s.translate)
+          if (s.translate)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: Align(
@@ -1807,7 +1452,7 @@ class _RunningViewState extends State<RunningView> {
                 ),
               ),
             ),
-          if (!_showingSummary && showControlBar)
+          if (showControlBar)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
               child: _CallControlBar(
@@ -1906,46 +1551,86 @@ class _RunningViewState extends State<RunningView> {
                 ),
               ),
           Expanded(
-            child: _showingSummary
-                ? LiveSummaryPanel(
-                    agentReady: s.agentReady,
-                    controller: call.liveSummary,
-                    findings: agent?.findings ?? const [],
-                    onOpenUrl: (url) => unawaited(widget.phone.openUrl(url)),
-                    onRefresh: () => unawaited(call.refreshLiveSummary()),
-                    onOpenSettings: settingsPage,
-                  )
-                : LayoutBuilder(
-                    builder: (context, box) => Column(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                final liveSummary = call.liveSummary?.current;
+                final liveBusy = call.liveSummary?.busy ?? false;
+                final findings = agent?.findings ?? const [];
+                final coachingQuestions = liveSummary == null
+                    ? const <String>[]
+                    : <String>[
+                        ...liveSummary.suggestedQuestions,
+                        ...liveSummary.openQuestions,
+                      ];
+                final timelineCards = <Widget>[
+                  if (coachingQuestions.isNotEmpty)
+                    LiveCoachingInlineCard(questions: coachingQuestions),
+                  if (liveSummary != null)
+                    LiveSummaryInlineCard(
+                      summary: liveSummary,
+                      busy: liveBusy,
+                      findings: findings,
+                      onOpenUrl: (url) => unawaited(widget.phone.openUrl(url)),
+                      onRefresh: () => unawaited(call.refreshLiveSummary()),
+                    )
+                  else if (s.agentReady && liveBusy)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        '正在整理实时要点…',
+                        style: _text(context, UiType.small, muted: true),
+                      ),
+                    )
+                  else if (!s.agentReady && lines.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: InkWell(
+                        onTap: settingsPage,
+                        child: Text(
+                          '在设置中连接 AI 模型即可在同一时间线整理实时要点',
+                          style: _text(context, UiType.small, muted: true),
+                        ),
+                      ),
+                    ),
+                ];
+                return Column(
                 children: [
                   Expanded(
-                    child: lines.isEmpty
+                    child: lines.isEmpty && timelineCards.isEmpty
                         ? Padding(
+                            key: const ValueKey('unified-live-timeline'),
                             padding: const EdgeInsets.all(UiSpace.page),
                             child: Center(
                               child: Text(
                                 agent == null
                                     ? '等对方或你开口。没人说话时不计费。'
                                     : '等对方或你开口。没人说话时不计费。\n'
-                                          '可以先按住麦克风，告诉助手这通电话是关于什么',
+                                          '对话内容和实时要点会出现在同一条时间线里。',
                                 textAlign: TextAlign.center,
                                 style: _text(context, UiType.body, muted: true),
                               ),
                             ),
                           )
                         : ListView.builder(
+                            key: const ValueKey('unified-live-timeline'),
                             reverse: true,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
                               vertical: 4,
                             ),
-                            itemCount: lines.length,
-                            itemBuilder: (context, i) => _LineView(
-                              lines[i],
-                              showWho:
-                                  i == lines.length - 1 ||
-                                  lines[i + 1].who != lines[i].who,
-                            ),
+                            itemCount: timelineCards.length + lines.length,
+                            itemBuilder: (context, idx) {
+                              if (idx < timelineCards.length) {
+                                return timelineCards[idx];
+                              }
+                              final i = idx - timelineCards.length;
+                              return _LineView(
+                                lines[i],
+                                showWho:
+                                    i == lines.length - 1 ||
+                                    lines[i + 1].who != lines[i].who,
+                              );
+                            },
                           ),
                   ),
                   if (helper case (final text, final red, final onTap))
@@ -2121,7 +1806,8 @@ class _RunningViewState extends State<RunningView> {
                       ),
                     ),
                 ],
-              ),
+              );
+              },
             ),
           ),
           if (agent?.activeStatus case final statusText?)
@@ -2724,193 +2410,138 @@ class SettingsPage extends StatelessWidget {
     return ListView(
       padding: _page,
       children: [
-        if (!inCall) ...[
-          const GroupLabel('用法与语言'),
-          Group(
-            children: [
-              ModeCell(settings: s),
-              _LanguageBar(s),
-            ],
-          ),
-          const GroupLabel('通话网关（Mac mini / Pixel 接力）'),
-          Group(
-            children: [
-              if (gatewayServer != null) ...[
-                Cell(
-                  title: '作为 iPhone 网关运行',
-                  detail: gatewayServer!.running
-                      ? (gatewayServer!.clientConnected
-                          ? 'iPhone 已连接，正在桥接通话'
-                          : '监听端口 ${gatewayServer!.boundPort}，等待 iPhone 连接')
-                      : '把本机微信/通话双向音轨经局域网或 Tailscale 转给 iPhone',
-                  switchValue: gatewayServer!.running,
-                  onSwitch: (on) async {
-                    if (on) {
-                      await gatewayServer!.start();
-                    } else {
-                      await gatewayServer!.stop();
-                    }
-                  },
-                ),
-                if (gatewayServer!.running) ...[
-                  Cell(
-                    title: '网关地址（点此复制）',
-                    value: gatewayServer!.addresses.isEmpty
-                        ? ':${gatewayServer!.boundPort}'
-                        : '${gatewayServer!.addresses.first}:${gatewayServer!.boundPort}',
-                    detail: gatewayServer!.addresses.length > 1
-                        ? '其他地址：${gatewayServer!.addresses.skip(1).join(' / ')}'
-                        : null,
-                    onTap: () {
-                      final host = gatewayServer!.addresses.isEmpty
-                          ? ''
-                          : '${gatewayServer!.addresses.first}:${gatewayServer!.boundPort}';
-                      if (host.isNotEmpty) unawaited(phone.copy(host));
-                    },
-                  ),
-                  Cell(
-                    title: '配对口令（点此复制）',
-                    value: s.gatewayServerToken,
-                    onTap: () => unawaited(phone.copy(s.gatewayServerToken)),
-                  ),
-                ],
-                Cell(
-                  title: '检测运营商电话音频能力',
-                  detail: '免 Root 只读探针（通过 Shizuku），不改模式、不拨号',
-                  chevron: true,
-                  onTap: () => unawaited(_showPstnProbeDialog(context, phone)),
-                ),
-              ] else ...[
-                Cell(
-                  title: '连接远端网关（CallKit）',
-                  detail: s.gatewayEnabled
-                      ? '通过 ${s.gatewayHost}:${s.gatewayPort} 双向收发通话与注入译文'
-                      : '关闭时使用本机麦克风；开启后连 Mac mini 或身边的 Pixel 网关',
-                  switchValue: s.gatewayEnabled,
-                  onSwitch: (v) => unawaited(s.setGatewayEnabled(v)),
-                ),
-                Cell(
-                  title: '网关地址',
-                  value: s.gatewayHost.isEmpty
-                      ? '未填'
-                      : '${s.gatewayHost}:${s.gatewayPort}',
-                  chevron: true,
-                  onTap: () async {
-                    final v = await editText(
-                      context,
-                      title: '网关地址（IP 或 Tailscale 域名）',
-                      initial: '${s.gatewayHost}:${s.gatewayPort}',
-                      hint: '例如 my-mac.local:8470 或局域网 IP:8470',
-                    );
-                    if (v == null || v.trim().isEmpty) return;
-                    final parts = v.trim().split(':');
-                    final parsedPort = parts.length > 1
-                        ? int.tryParse(parts.last)
-                        : null;
-                    final host = parsedPort != null
-                        ? parts.sublist(0, parts.length - 1).join(':')
-                        : v.trim();
-                    await s.setGatewayEndpoint(
-                      host: host,
-                      port: parsedPort ?? kDefaultGatewayPort,
-                    );
-                  },
-                ),
-                Cell(
-                  title: '配对口令',
-                  value: s.gatewayToken.isEmpty ? '无' : '已填写',
-                  chevron: true,
-                  onTap: () async {
-                    final v = await editText(
-                      context,
-                      title: '网关配对口令',
-                      initial: s.gatewayToken,
-                      hint: '填入 Mac mini 或 Pixel 网关显示的 6 位口令',
-                    );
-                    if (v != null) {
-                      await s.setGatewayEndpoint(
-                        host: s.gatewayHost,
-                        token: v,
-                      );
-                    }
-                  },
-                ),
-                Cell(
-                  title: '耳机里保留对方原声',
-                  detail: '开启后在 AirPods 里直接听对方声音，同时看灵动岛实时字幕',
-                  switchValue: s.gatewayPlayFar,
-                  onSwitch: (v) => unawaited(s.setGatewayPlayFar(v)),
-                ),
-              ],
-            ],
-          ),
-        ],
-        const GroupLabel('对方听到的'),
+        const GroupLabel('声音和场景'),
         Group(
           children: [
             Cell(
-              title: '说进通话的声音',
-              value: s.cloneName.isNotEmpty
-                  ? s.cloneName
-                  : sonioxVoices.containsKey(s.voice)
-                  ? s.voice
-                  : '克隆声音',
+              key: const ValueKey('settings-capture-mode'),
+              title: '收音方式',
+              detail: '默认麦克风，开会和外放通话通用',
+              value: switch (s.captureMode) {
+                CaptureMode.mic => '麦克风直录',
+                CaptureMode.playback => '麦克风与手机内录',
+                CaptureMode.accessibilityMic => '外放通话并发',
+                CaptureMode.shizuku => 'Shizuku 通话接管',
+              },
               chevron: true,
               onTap: () async {
-                final v = await pickOption<String>(
+                final v = await pickOption<CaptureMode>(
                   context,
-                  title: '说进通话的声音',
-                  choices: [
-                    ...voices(),
-                    const Choice('', '克隆的声音', detail: '填KotoTalk里克隆的声音的 ID'),
+                  title: '选择收音方式',
+                  choices: const [
+                    Choice(
+                      CaptureMode.mic,
+                      '麦克风直录',
+                      detail: '线下开会、面对面、电脑外放，打开就用',
+                    ),
+                    Choice(
+                      CaptureMode.playback,
+                      '同时录手机里的声音（内录）',
+                      detail: '网课、播客及允许内录的 App，开始时点一次允许',
+                    ),
+                    Choice(
+                      CaptureMode.accessibilityMic,
+                      '无障碍外放并发',
+                      detail: '同机外放微信语音或腾讯会议时解除系统静音',
+                    ),
+                    Choice(
+                      CaptureMode.shizuku,
+                      'Shizuku 通话接管（高级）',
+                      detail: '戴耳机收听双向通话或把译文说进会议 App',
+                    ),
                   ],
-                  selected: s.cloneName.isNotEmpty ? '' : s.voice,
+                  selected: s.captureMode,
                 );
-                if (v == null || !context.mounted) return;
-                if (v.isNotEmpty) return s.setVoice(v);
-                final id = await editText(
-                  context,
-                  title: '克隆声音的 ID',
-                  initial: s.cloneName.isNotEmpty ? s.voice : '',
-                  hint: '在 Soniox 控制台可以看到',
-                );
-                if (id != null && id.trim().isNotEmpty) {
-                  await s.setVoice(id.trim(), cloneName: '克隆声音');
-                }
+                if (v != null) await s.setCaptureMode(v);
               },
             ),
-            SpeedCell(speed: s.speed, onChanged: s.setSpeed),
+            if (!inCall)
+              Cell(
+                key: const ValueKey('settings-translate-toggle'),
+                title: '实时翻译',
+                detail: '需要跨语言沟通时再打开',
+                switchValue: s.translate,
+                onSwitch: (v) async {
+                  await s.setTranslate(v);
+                  if (!v) await s.setSpeakForMe(false);
+                },
+              ),
+            if (!inCall && s.translate) ...[
+              ModeCell(settings: s),
+              _LanguageBar(s),
+            ],
             Cell(
-              title: '听你说话的麦克风',
-              value: micChoices.firstWhere((c) => c.value == s.micMode).label,
-              chevron: true,
-              onTap: () async {
-                final v = await pickOption<int>(
-                  context,
-                  title: '听你说话的麦克风',
-                  choices: micChoices,
-                  selected: s.micMode,
-                );
-                if (v != null) await s.setMicMode(v);
+              key: const ValueKey('settings-lock-screen-content'),
+              title: '锁屏显示实时要点',
+              detail: '关闭后锁屏仅显示“正在记录”，解锁后再看详情',
+              switchValue: s.lockScreenShowContent,
+              onSwitch: s.setLockScreenShowContent,
+            ),
+            Cell(
+              key: const ValueKey('settings-lock-screen-companion'),
+              title: '锁屏免解锁只读面板',
+              detail: '会议期间允许在锁屏上直接查看实时文字与总结',
+              switchValue: s.lockScreenCompanion,
+              onSwitch: (v) async {
+                await s.setLockScreenCompanion(v);
+                await phone.setLockScreenView(v);
               },
             ),
-            if (monitor case final m?) ...selfMonitorRows(context, m),
           ],
         ),
-        GroupFooter(
-          '${s.translate ? '你说的话译成${s.theirAuto ? '对方语言' : languageName(s.theirLanguage)}后，用这个声音说进通话' : '助手拟好、你确认过的话用这个声音说进通话'}'
-          '${inCall ? '。换麦克风从下一通电话起生效' : ''}',
-        ),
-        if (!inCall)
-          if (newChecker case final make?)
-            _SoundCheck(settings: s, phone: phone, newChecker: make),
         if (s.translate) ...[
-          const GroupLabel('我听到的'),
+          const GroupLabel('翻译语音'),
           Group(
             children: [
               Cell(
+                title: '说进通话的声音',
+                value: s.cloneName.isNotEmpty
+                    ? s.cloneName
+                    : sonioxVoices.containsKey(s.voice)
+                    ? s.voice
+                    : '克隆声音',
+                chevron: true,
+                onTap: () async {
+                  final v = await pickOption<String>(
+                    context,
+                    title: '说进通话的声音',
+                    choices: [
+                      ...voices(),
+                      const Choice('', '克隆的声音', detail: '填克隆声音的 ID'),
+                    ],
+                    selected: s.cloneName.isNotEmpty ? '' : s.voice,
+                  );
+                  if (v == null || !context.mounted) return;
+                  if (v.isNotEmpty) return s.setVoice(v);
+                  final id = await editText(
+                    context,
+                    title: '克隆声音的 ID',
+                    initial: s.cloneName.isNotEmpty ? s.voice : '',
+                    hint: '在 Soniox 控制台可以看到',
+                  );
+                  if (id != null && id.trim().isNotEmpty) {
+                    await s.setVoice(id.trim(), cloneName: '克隆声音');
+                  }
+                },
+              ),
+              SpeedCell(speed: s.speed, onChanged: s.setSpeed),
+              Cell(
+                title: '听你说话的麦克风',
+                value: micChoices.firstWhere((c) => c.value == s.micMode).label,
+                chevron: true,
+                onTap: () async {
+                  final v = await pickOption<int>(
+                    context,
+                    title: '听你说话的麦克风',
+                    choices: micChoices,
+                    selected: s.micMode,
+                  );
+                  if (v != null) await s.setMicMode(v);
+                },
+              ),
+              Cell(
                 title: '把对方的话念给我听',
-                detail: '只在耳机上播放，对方听不到；按合成时长另外计费',
+                detail: '只在耳机上播放，对方听不到',
                 switchValue: s.readToMe,
                 onSwitch: s.setReadToMe,
               ),
@@ -2929,96 +2560,18 @@ class SettingsPage extends StatelessWidget {
                     if (v != null) await s.setReadVoice(v);
                   },
                 ),
+              if (monitor case final mon?) ...selfMonitorRows(context, mon),
             ],
           ),
+          if (inCall) const GroupFooter('换麦克风从下一通电话起生效'),
+        ] else if (monitor case final mon?) ...[
+          const GroupLabel('通话监听'),
+          Group(children: selfMonitorRows(context, mon)),
+          if (inCall) const GroupFooter('换麦克风从下一通电话起生效'),
         ],
-        const GroupLabel('助手'),
+        const GroupLabel('识别和 AI'),
         Group(
           children: [
-            Cell(
-              title: 'Soniox Omnio 全双工代打',
-              detail: 'Beta，\$0.04/分钟，单 Key 边听边说并支持插嘴打断与克隆音色',
-              switchValue: s.useOmnio,
-              onSwitch: s.setUseOmnio,
-            ),
-            Cell(
-              title: '主动建议回复',
-              detail: '关掉后，只在你发要点时才建议',
-              switchValue: s.agentProactive,
-              onSwitch: s.setAgentProactive,
-            ),
-            Cell(
-              key: const ValueKey('settings-web-search'),
-              title: '开会时允许联网核对',
-              detail: '默认免 Key 通过 DuckDuckGo 检索公开信息并附来源，可随时关闭',
-              switchValue: s.webSearchEnabled,
-              onSwitch: s.setWebSearchEnabled,
-            ),
-            if (m != null)
-              Cell(
-                title: 'AI 对你的了解',
-                value: !m.on
-                    ? '已关闭'
-                    : m.items.isEmpty
-                    ? '还没有'
-                    : '${m.items.length} 条',
-                detail: '身份、强项、易忽略点与偏好，聊得越多越懂你',
-                chevron: true,
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => MemoryPage(memory: m, settings: s),
-                  ),
-                ),
-              ),
-          ],
-        ),
-        if (local case final l?)
-          _LocalSection(settings: s, phone: phone, local: l, inCall: inCall),
-        const GroupLabel('声音来源与识别'),
-        Group(
-          children: [
-            Cell(
-              key: const ValueKey('settings-capture-mode'),
-              title: '声音来源',
-              value: switch (s.captureMode) {
-                CaptureMode.mic => '麦克风直录',
-                CaptureMode.playback => '麦克风与手机内录',
-                CaptureMode.accessibilityMic => '外放通话并发',
-                CaptureMode.shizuku => 'Shizuku 通话接管',
-              },
-              chevron: true,
-              onTap: () async {
-                final v = await pickOption<CaptureMode>(
-                  context,
-                  title: '选择声音来源',
-                  choices: const [
-                    Choice(
-                      CaptureMode.mic,
-                      '麦克风直录',
-                      detail: '线下开会、面对面、电脑外放，免 Shizuku 打开就用',
-                    ),
-                    Choice(
-                      CaptureMode.playback,
-                      '同时录手机里的声音（内录）',
-                      detail: '网课、播客及允许内录的 App，开始时点一次允许',
-                    ),
-                    Choice(
-                      CaptureMode.accessibilityMic,
-                      '无障碍外放并发',
-                      detail: '同机外放微信语音或腾讯会议时解除系统静音（重启不失效）',
-                    ),
-                    Choice(
-                      CaptureMode.shizuku,
-                      'Shizuku 通话接管（高级）',
-                      detail: '戴耳机收听双向通话或把译文说进会议 App',
-                    ),
-                  ],
-                  selected: s.captureMode,
-                );
-                if (v != null) await s.setCaptureMode(v);
-              },
-            ),
             Cell(
               key: const ValueKey('settings-speech-provider'),
               leading: BrandIcon(
@@ -3027,13 +2580,14 @@ class SettingsPage extends StatelessWidget {
                 size: 24,
                 radius: 6,
               ),
-              title: '语音识别服务',
+              title: '语音识别',
+              detail: '支持主流云端识别，设备支持时也可开启本地',
               value: speechPresetById(s.speechPreset).label,
               chevron: true,
               onTap: () async {
                 final v = await pickOption<String>(
                   context,
-                  title: '选择语音识别服务（16 家）',
+                  title: '选择语音识别（16 家）',
                   choices: [
                     for (final p in speechPresets)
                       Choice(p.id, p.label, detail: p.detail),
@@ -3050,6 +2604,21 @@ class SettingsPage extends StatelessWidget {
                 }
               },
             ),
+            if (s.speechPreset == 'soniox' || s.translate)
+              Cell(
+                title: 'Soniox API Key',
+                value: s.sonioxKey.isEmpty ? '未填' : '已填',
+                chevron: true,
+                onTap: () async {
+                  final v = await editText(
+                    context,
+                    title: 'Soniox API Key',
+                    hint: '在 console.soniox.com 创建',
+                    secret: true,
+                  );
+                  if (v != null) await s.setSonioxKey(v);
+                },
+              ),
             if (s.speechPreset != 'soniox') ...[
               Cell(
                 title: '${speechPresetById(s.speechPreset).label} API Key',
@@ -3125,30 +2694,6 @@ class SettingsPage extends StatelessWidget {
               switchValue: s.consent,
               onSwitch: s.setConsent,
             ),
-          ],
-        ),
-        const GroupLabel('Soniox：识别、翻译和合成'),
-        Group(
-          children: [
-            Cell(
-              title: 'API Key',
-              value: s.sonioxKey.isEmpty ? '未填' : '已填',
-              chevron: true,
-              onTap: () async {
-                final v = await editText(
-                  context,
-                  title: 'Soniox API Key',
-                  hint: '在 console.soniox.com 创建',
-                  secret: true,
-                );
-                if (v != null) await s.setSonioxKey(v);
-              },
-            ),
-          ],
-        ),
-        const GroupLabel('助手用的模型'),
-        Group(
-          children: [
             Cell(
               key: const ValueKey('settings-llm-provider'),
               leading: BrandIcon(
@@ -3159,7 +2704,7 @@ class SettingsPage extends StatelessWidget {
                 size: 24,
                 radius: 6,
               ),
-              title: '接入方式',
+              title: '总结和追问模型',
               value: s.usingChatGpt
                   ? 'ChatGPT 账号登录'
                   : (preset?.label ?? '自定义 API'),
@@ -3167,7 +2712,7 @@ class SettingsPage extends StatelessWidget {
               onTap: () async {
                 final v = await pickOption<String>(
                   context,
-                  title: '模型接入方式',
+                  title: '选择总结和追问模型',
                   choices: [
                     const Choice(
                       chatgptPresetId,
@@ -3185,7 +2730,7 @@ class SettingsPage extends StatelessWidget {
                         ),
                     const Choice(
                       'custom',
-                      '自定义 OpenAI 兼容服务',
+                      '自定义 OpenAI 兼容接口',
                       detail: '任意兼容 OpenAI Chat Completions 的地址',
                     ),
                   ],
@@ -3263,8 +2808,8 @@ class SettingsPage extends StatelessWidget {
                     title: 'ChatGPT 模型',
                     selected: s.chatGptModel,
                     choices: [
-                      for (final m in chatGptModels)
-                        Choice(m.id, m.label, detail: m.detail),
+                      for (final cm in chatGptModels)
+                        Choice(cm.id, cm.label, detail: cm.detail),
                     ],
                   );
                   if (chosen != null) await s.setChatGptModel(chosen);
@@ -3330,7 +2875,7 @@ class SettingsPage extends StatelessWidget {
                     initial: s.llmModel,
                     hint: s.llmPreset == 'doubao'
                         ? '例如 ep-2026xxxx 或模型名'
-                        : '输入服务商支持的模型名',
+                        : '填写支持的模型名',
                   );
                   if (v != null && v.trim().isNotEmpty) {
                     await s.setLlm(
@@ -3345,25 +2890,54 @@ class SettingsPage extends StatelessWidget {
             ],
             Cell(
               title: '同意发送通话文字',
-              detail:
-                  '会发给 ${s.llmService}：双方的话、你对助手说的、它记得的事，'
-                  '以及它需要时从以前的通话里查到的内容；'
-                  '中途同意时，之前说过的也会发；换服务要重新同意',
+              detail: '会发给 ${s.llmService}：对话内容与记忆上下文，更换模型后需重新同意',
               switchValue: s.llmConsented,
               onSwitch: s.setLlmConsent,
             ),
+            Cell(
+              title: '主动建议回复',
+              detail: '关掉后，只在你发要点时才建议',
+              switchValue: s.agentProactive,
+              onSwitch: s.setAgentProactive,
+            ),
+            Cell(
+              key: const ValueKey('settings-web-search'),
+              title: '开会时允许联网核对',
+              detail: '默认免 Key 检索公开信息并附来源，可随时关闭',
+              switchValue: s.webSearchEnabled,
+              onSwitch: s.setWebSearchEnabled,
+            ),
           ],
         ),
-        const GroupLabel('同步与外部 AI'),
+        if (local case final l?)
+          _LocalSection(settings: s, phone: phone, local: l, inCall: inCall),
+        const GroupLabel('外部连接'),
         Group(
           children: [
+            if (m != null)
+              Cell(
+                title: 'AI 对你的了解',
+                value: !m.on
+                    ? '已关闭'
+                    : m.items.isEmpty
+                    ? '还没有'
+                    : '${m.items.length} 条',
+                detail: '身份、强项、易忽略点与偏好，聊得越多越懂你',
+                chevron: true,
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => MemoryPage(memory: m, settings: s),
+                  ),
+                ),
+              ),
             Cell(
               key: const ValueKey('settings-mcp'),
-              title: '外部同步目标（MCP）',
+              title: '外部连接器（MCP）',
               value: s.mcpServers.isEmpty
                   ? '未配置'
                   : '${s.mcpServers.length} 个已连接',
-              detail: '一次配置好 Notion / 飞书 / 自建 Agent 的 MCP 接口，即可把会议记录同步给外部 AI 做后处理',
+              detail: '按需连接 Notion、飞书、Linear 等工具，会中查询资料与同步要点',
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -3377,38 +2951,7 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
-        const GroupLabel('字幕条'),
-        _BarGroup(settings: s, phone: phone, inCall: inCall),
-        const GroupLabel('锁屏与引导'),
-        Group(
-          children: [
-            Cell(
-              key: const ValueKey('settings-lock-screen-content'),
-              title: '锁屏显示实时内容',
-              detail: '关闭后锁屏仅显示“正在记录”，解锁后再看转写与总结',
-              switchValue: s.lockScreenShowContent,
-              onSwitch: s.setLockScreenShowContent,
-            ),
-            Cell(
-              key: const ValueKey('settings-lock-screen-companion'),
-              title: '锁屏免解锁只读面板',
-              detail: '会议期间允许在锁屏上直接查看实时文字与总结',
-              switchValue: s.lockScreenCompanion,
-              onSwitch: (v) async {
-                await s.setLockScreenCompanion(v);
-                await phone.setLockScreenView(v);
-              },
-            ),
-            if (onReplayOnboarding != null)
-              Cell(
-                key: const ValueKey('settings-replay-onboarding'),
-                title: '重新查看新手引导',
-                chevron: true,
-                onTap: onReplayOnboarding,
-              ),
-          ],
-        ),
-        const GroupLabel('显示'),
+        const GroupLabel('其他'),
         Group(
           children: [
             Cell(
@@ -3428,24 +2971,30 @@ class SettingsPage extends StatelessWidget {
                 if (v != null) await s.setAppearance(v);
               },
             ),
-          ],
-        ),
-        GroupLabel('累计费用（${s.calls} 通，按公开价格估算）'),
-        Group(
-          children: [
-            Cell(title: '合计', value: formatUsd(s.total.usd)),
-            ...costCells(s.total),
-          ],
-        ),
-        const GroupLabel('关于'),
-        Group(
-          children: [
-            Cell(title: '版本', value: appVersion),
-            const Cell(
-              key: ValueKey('settings-author'),
-              title: '作者',
-              value: 'Jingtao Wang',
-              detail: 'https://jingtao.io',
+            if (onReplayOnboarding != null)
+              Cell(
+                key: const ValueKey('settings-replay-onboarding'),
+                title: '重新查看新手引导',
+                chevron: true,
+                onTap: onReplayOnboarding,
+              ),
+            Cell(
+              key: const ValueKey('settings-advanced-experiments'),
+              title: '高级实验功能',
+              detail: '跨设备音频接力、内录能力检测、字幕条、试音与累计费用',
+              chevron: true,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => AdvancedExperimentsPage(
+                    settings: s,
+                    phone: phone,
+                    inCall: inCall,
+                    newChecker: newChecker,
+                    gatewayServer: gatewayServer,
+                  ),
+                ),
+              ),
             ),
             Cell(
               key: const ValueKey('settings-diagnostics'),
@@ -3463,7 +3012,7 @@ class SettingsPage extends StatelessWidget {
               key: const ValueKey('settings-open-source-licenses'),
               title: '开源许可与商标声明',
               detail:
-                  'Apache-2.0、第三方开源组件与 ${thirdPartyTrademarkNotices.length} 家服务商标归属',
+                  'Apache-2.0、第三方开源组件与 ${thirdPartyTrademarkNotices.length} 家品牌商标归属',
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -3472,9 +3021,188 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
             ),
+            Cell(title: '版本', value: appVersion),
+            const Cell(
+              key: ValueKey('settings-author'),
+              title: '作者',
+              value: 'Jingtao Wang',
+              detail: 'https://jingtao.io',
+            ),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Secondary page holding power-user / experimental features so the main
+/// Settings screen stays clean and plain-language for everyday users.
+class AdvancedExperimentsPage extends StatelessWidget {
+  const AdvancedExperimentsPage({
+    super.key,
+    required this.settings,
+    required this.phone,
+    this.inCall = false,
+    this.newChecker,
+    this.gatewayServer,
+  });
+
+  final CallSettings settings;
+  final Phone phone;
+  final bool inCall;
+  final SoundChecker Function()? newChecker;
+  final PixelGatewayServer? gatewayServer;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = settings;
+    return Scaffold(
+      appBar: AppBar(title: const Text('高级实验功能')),
+      body: ListenableBuilder(
+        listenable: Listenable.merge([settings, gatewayServer]),
+        builder: (context, _) => ListView(
+          padding: _page,
+          children: [
+            if (!inCall) ...[
+              const GroupLabel('跨设备音频接力（实验）'),
+              Group(
+                children: [
+                  if (gatewayServer != null) ...[
+                    Cell(
+                      title: '作为 iPhone 网关运行',
+                      detail: gatewayServer!.running
+                          ? (gatewayServer!.clientConnected
+                                ? 'iPhone 已连接，正在桥接通话'
+                                : '监听端口 ${gatewayServer!.boundPort}，等待 iPhone 连接')
+                          : '把本机通话双向音轨经局域网或 Tailscale 转给另一台设备',
+                      switchValue: gatewayServer!.running,
+                      onSwitch: (on) async {
+                        if (on) {
+                          await gatewayServer!.start();
+                        } else {
+                          await gatewayServer!.stop();
+                        }
+                      },
+                    ),
+                    if (gatewayServer!.running) ...[
+                      Cell(
+                        title: '网关地址（点此复制）',
+                        value: gatewayServer!.addresses.isEmpty
+                            ? ':${gatewayServer!.boundPort}'
+                            : '${gatewayServer!.addresses.first}:${gatewayServer!.boundPort}',
+                        detail: gatewayServer!.addresses.length > 1
+                            ? '其他地址：${gatewayServer!.addresses.skip(1).join(' / ')}'
+                            : null,
+                        onTap: () {
+                          final host = gatewayServer!.addresses.isEmpty
+                              ? ''
+                              : '${gatewayServer!.addresses.first}:${gatewayServer!.boundPort}';
+                          if (host.isNotEmpty) unawaited(phone.copy(host));
+                        },
+                      ),
+                      Cell(
+                        title: '配对口令（点此复制）',
+                        value: s.gatewayServerToken,
+                        onTap: () => unawaited(phone.copy(s.gatewayServerToken)),
+                      ),
+                    ],
+                    Cell(
+                      title: '检测运营商电话音频能力',
+                      detail: '免 Root 只读探针（通过 Shizuku），不改模式、不拨号',
+                      chevron: true,
+                      onTap: () => unawaited(_showPstnProbeDialog(context, phone)),
+                    ),
+                  ] else ...[
+                    Cell(
+                      title: '连接远端网关（CallKit）',
+                      detail: s.gatewayEnabled
+                          ? '通过 ${s.gatewayHost}:${s.gatewayPort} 双向收发通话'
+                          : '关闭时使用本机麦克风；开启后连接远端网关',
+                      switchValue: s.gatewayEnabled,
+                      onSwitch: (v) => unawaited(s.setGatewayEnabled(v)),
+                    ),
+                    Cell(
+                      title: '网关地址',
+                      value: s.gatewayHost.isEmpty
+                          ? '未填'
+                          : '${s.gatewayHost}:${s.gatewayPort}',
+                      chevron: true,
+                      onTap: () async {
+                        final v = await editText(
+                          context,
+                          title: '网关地址（IP 或局域网域名）',
+                          initial: '${s.gatewayHost}:${s.gatewayPort}',
+                          hint: '例如 host.local:8470',
+                        );
+                        if (v == null || v.trim().isEmpty) return;
+                        final parts = v.trim().split(':');
+                        final parsedPort = parts.length > 1
+                            ? int.tryParse(parts.last)
+                            : null;
+                        final host = parsedPort != null
+                            ? parts.sublist(0, parts.length - 1).join(':')
+                            : v.trim();
+                        await s.setGatewayEndpoint(
+                          host: host,
+                          port: parsedPort ?? kDefaultGatewayPort,
+                        );
+                      },
+                    ),
+                    Cell(
+                      title: '配对口令',
+                      value: s.gatewayToken.isEmpty ? '无' : '已填写',
+                      chevron: true,
+                      onTap: () async {
+                        final v = await editText(
+                          context,
+                          title: '网关配对口令',
+                          initial: s.gatewayToken,
+                          hint: '填入对端显示的 6 位口令',
+                        );
+                        if (v != null) {
+                          await s.setGatewayEndpoint(
+                            host: s.gatewayHost,
+                            token: v,
+                          );
+                        }
+                      },
+                    ),
+                    Cell(
+                      title: '耳机里保留对方原声',
+                      detail: '开启后在耳机里直接听对方声音，同时看实时字幕',
+                      switchValue: s.gatewayPlayFar,
+                      onSwitch: (v) => unawaited(s.setGatewayPlayFar(v)),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+            const GroupLabel('全双工实验'),
+            Group(
+              children: [
+                Cell(
+                  title: 'Soniox Omnio 全双工代打',
+                  detail: 'Beta，\$0.04/分钟，单 Key 边听边说并支持插嘴打断',
+                  switchValue: s.useOmnio,
+                  onSwitch: s.setUseOmnio,
+                ),
+              ],
+            ),
+            if (!inCall)
+              if (newChecker case final make?)
+                _SoundCheck(settings: s, phone: phone, newChecker: make),
+            const GroupLabel('字幕条'),
+            _BarGroup(settings: s, phone: phone, inCall: inCall),
+            GroupLabel('累计费用（${s.calls} 通，按公开价格估算）'),
+            Group(
+              children: [
+                Cell(title: '合计', value: formatUsd(s.total.usd)),
+                ...costCells(s.total),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

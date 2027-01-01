@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.5.0
+
+Clean Voxt-inspired UI overhaul focused on single-action capture, a unified live meeting timeline, a 3-step onboarding walkthrough, and plain-language Settings.
+
+- **Single-focus Home (`lib/pages.dart`)**: Simplified Home to one centered primary action (`开始记录`) and one top mode pill (`仅记录` / `翻译`), moving call history exclusively to the `记录` tab and renaming the bottom tabs to `开始`, `记录`, and `设置`.
+- **Unified live timeline (`lib/pages.dart`, `lib/live_summary_view.dart`)**: Removed the split `实况` / `实时总结` tab toggle during active sessions; spoken turns, inline live takeaways (`实时要点`), decisions, follow-ups, web verification notes, and coaching prompts (`可追问点`) now stream together in a single timeline.
+- **3-step onboarding (`lib/onboarding.dart`)**: Condensed first-run onboarding from 6 steps to 3 (`欢迎`, `连接识别和 AI`, `收音和记忆`) with record-only default, optional translation, and clean generic examples.
+- **Plain-language Settings (`lib/pages.dart`)**: Reorganized Settings into 4 everyday groups (`声音和场景`, `识别和 AI`, `外部连接`, `其他`) and moved advanced/experimental options (cross-device audio relay, carrier audio probe, Soniox Omnio, caption bar preview, sound check, and cumulative cost) into `高级实验功能`.
+
 ## v0.4.5
 
 Fixed **Sign in with ChatGPT** (`auth.openai.com` `invalid_authorize_request`) by porting Voxt's tested SIWC OAuth, loopback, rotation, and plan-error stack, and wired all 7 `packages/*` test suites into CI.

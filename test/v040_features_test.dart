@@ -221,7 +221,7 @@ void main() {
     agent.dispose();
   });
 
-  testWidgets('OnboardingFlowPage walks 6 steps and saves mic mode', (tester) async {
+  testWidgets('OnboardingFlowPage walks 3 steps and saves mic mode', (tester) async {
     final settings = CallSettings(MemoryStorage());
     await settings.load();
     expect(settings.shouldShowOnboarding, isTrue);
@@ -255,32 +255,20 @@ void main() {
     expect(find.text('KotoTalk'), findsOneWidget);
     expect(find.text('开始设置'), findsOneWidget);
 
-    // Step 1 -> Step 2
+    // Step 1 -> Step 2 (Connect voice & AI)
     await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
     await tester.pumpAndSettle();
-    expect(find.text('选择声音来源'), findsOneWidget);
+    expect(find.text('连接识别和 AI'), findsOneWidget);
 
-    // Step 2 -> Step 3 (persists CaptureMode.mic)
+    // Step 2 -> Step 3 (Audio & memory)
+    await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
+    await tester.pumpAndSettle();
+    expect(find.text('收音和记忆'), findsOneWidget);
+
+    // Finish on Step 3 (persists CaptureMode.mic & completes onboarding)
     await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
     await tester.pumpAndSettle();
     expect(settings.captureMode, CaptureMode.mic);
-    expect(find.text('连接语音与 AI'), findsOneWidget);
-
-    // Step 3 -> Step 4 -> Step 5 -> Step 6 -> Finish
-    await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
-    await tester.pumpAndSettle();
-    expect(find.text('记忆与连接器'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
-    await tester.pumpAndSettle();
-    expect(find.text('现场试一句'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
-    await tester.pumpAndSettle();
-    expect(find.text('按需开启'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
-    await tester.pumpAndSettle();
     expect(finished, isTrue);
     expect(settings.onboardingCompleted, isTrue);
     expect(settings.shouldShowOnboarding, isFalse);

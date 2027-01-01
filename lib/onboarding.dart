@@ -14,7 +14,7 @@ import 'native.dart';
 import 'settings.dart';
 import 'speech_providers.dart';
 
-/// 6-step resumable first-run walkthrough in Voxt 10-step monochrome
+/// 3-step resumable first-run walkthrough in Voxt 10-step monochrome
 /// Paper & Ink (`#F7F7F7` / `#FFFFFF` light, `#151515` / `#1C1C1C` dark).
 class OnboardingFlowPage extends StatefulWidget {
   const OnboardingFlowPage({
@@ -42,7 +42,7 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
     with WidgetsBindingObserver {
   late int _step = widget.isReplay
       ? 0
-      : widget.settings.onboardingStep.clamp(0, 5);
+      : widget.settings.onboardingStep.clamp(0, 2);
   NativeState _state = const NativeState();
   StreamSubscription<Map<Object?, Object?>>? _sub;
 
@@ -74,15 +74,10 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
   bool _testingLlm = false;
   String? _llmTestMsg;
 
-  // Step 4: Memory starter.
+  // Step 3: Memory & optional settings.
   bool _memoryOn = true;
   final TextEditingController _memoryCtrl = TextEditingController();
-
-  // Step 5: Try-it preview.
-  bool _tryReady = false;
-
-  // Step 6: Optional toggles.
-  late bool _translateOn = false;
+  late final bool _translateOn = false;
   late bool _lockScreenShow = widget.settings.lockScreenShowContent;
 
   String _initialSpeechKey() {
@@ -134,7 +129,7 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
   }
 
   Future<void> _goTo(int next) async {
-    final clamped = next.clamp(0, 5);
+    final clamped = next.clamp(0, 2);
     setState(() => _step = clamped);
     await widget.settings.setOnboardingStep(clamped);
   }
@@ -148,11 +143,6 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
   }
 
   Future<void> _persistStep2() async {
-    await widget.settings.setCaptureMode(_selectedCapture);
-    await _goTo(2);
-  }
-
-  Future<void> _persistStep3() async {
     final sPreset = speechPresetById(_speechPresetId);
     final sKey = _speechKeyCtrl.text.trim();
     if (sKey.isNotEmpty || sPreset.keyOptional) {
@@ -178,10 +168,13 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
       );
       await widget.settings.setLlmConsent(true);
     }
-    await _goTo(3);
+    await _goTo(2);
   }
 
-  Future<void> _persistStep4() async {
+  Future<void> _finish() async {
+    await widget.settings.setCaptureMode(_selectedCapture);
+    await widget.settings.setTranslate(_translateOn);
+    await widget.settings.setLockScreenShowContent(_lockScreenShow);
     final mem = widget.call.memory;
     if (mem != null) {
       await mem.setOn(_memoryOn);
@@ -192,13 +185,6 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
         }
       }
     }
-    await _goTo(4);
-  }
-
-  Future<void> _finish() async {
-    await widget.settings.setCaptureMode(_selectedCapture);
-    await widget.settings.setTranslate(_translateOn);
-    await widget.settings.setLockScreenShowContent(_lockScreenShow);
     await widget.settings.setOnboardingCompleted(true);
     widget.onFinished();
     if (widget.isReplay && mounted) Navigator.pop(context);
@@ -329,19 +315,15 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
       body: SafeArea(
         child: Column(
           children: [
-            if (_step > 0)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(22, 14, 22, 0),
-                child: _ProgressBar(filled: _step + 1, total: 6),
-              ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 14, 22, 0),
+              child: _ProgressBar(filled: _step + 1, total: 3),
+            ),
             Expanded(
               child: switch (_step) {
                 0 => _buildStep1(c),
                 1 => _buildStep2(c),
-                2 => _buildStep3(c),
-                3 => _buildStep4(c),
-                4 => _buildStep5(c),
-                _ => _buildStep6(c),
+                _ => _buildStep3(c),
               },
             ),
             _buildDock(c),
@@ -354,11 +336,8 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
   Widget _buildDock(UiColors c) {
     final (String primary, VoidCallback onPrimary, String? secondary, VoidCallback? onSecondary) =
         switch (_step) {
-      0 => ('开始设置', () => unawaited(_goTo(1)), '先逛逛', () => unawaited(_skipToApp())),
-      1 => ('继续', () => unawaited(_persistStep2()), '稍后设置', () => unawaited(_goTo(2))),
-      2 => ('继续', () => unawaited(_persistStep3()), '稍后再填', () => unawaited(_goTo(3))),
-      3 => ('继续', () => unawaited(_persistStep4()), '稍后再设', () => unawaited(_goTo(4))),
-      4 => ('继续', () => unawaited(_goTo(5)), '跳过试音', () => unawaited(_goTo(5))),
+      0 => ('开始设置', () => unawaited(_goTo(1)), '先看看', () => unawaited(_skipToApp())),
+      1 => ('继续', () => unawaited(_persistStep2()), '稍后再填', () => unawaited(_goTo(2))),
       _ => ('进入 KotoTalk', () => unawaited(_finish()), null, null),
     };
     return Padding(
@@ -413,165 +392,82 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
     );
   }
 
-  // Step 1: Welcome — single elevated white card on #F7F7F7 paper canvas.
+  // Step 1: Welcome — calm Paper & Ink overview with 100% generic synthetic copy.
   Widget _buildStep1(UiColors c) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(22, 34, 22, 16),
+    padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           'KotoTalk',
           style: TextStyle(
-            fontSize: 30,
+            fontSize: 28,
             fontWeight: FontWeight.w700,
-            letterSpacing: -0.6,
+            letterSpacing: -0.5,
             color: c.text,
           ),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
+        Text(
+          '听得清，记得住，\n需要时帮你想下一步',
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w600,
+            height: 1.28,
+            letterSpacing: -0.4,
+            color: c.text,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '线下开会、线上通话都能用。默认只做文字记录和要点整理，翻译按需开启。',
+          style: TextStyle(fontSize: 14, height: 1.55, color: c.muted),
+        ),
+        const SizedBox(height: 18),
         _PaperCard(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('对话中说到', style: TextStyle(fontSize: 12, color: c.muted)),
+              Text('对话预览（示例）', style: TextStyle(fontSize: 12, color: c.muted)),
               const SizedBox(height: 8),
               Text(
-                '“下周二先发内测，\n把导出功能一起带上。”',
-                style: TextStyle(fontSize: 15, height: 1.56, color: c.muted),
+                '周二发布前，确认登录页和支付回调回归测试。API 限流先按每分钟 120 次配置。',
+                style: TextStyle(fontSize: 14.5, height: 1.56, color: c.text),
               ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Container(
-                    width: 42,
-                    height: 26,
-                    decoration: BoxDecoration(
-                      color: c.text,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(Icons.mic_rounded, size: 14, color: c.onText),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Container(height: uiHairline, color: c.line),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Text('KotoTalk 会中协助', style: TextStyle(fontSize: 12, color: c.muted)),
-              const SizedBox(height: 8),
+              const SizedBox(height: 14),
+              Container(height: uiHairline, color: c.line),
+              const SizedBox(height: 14),
+              Text('可确认', style: TextStyle(fontSize: 12, color: c.muted)),
+              const SizedBox(height: 6),
               Text(
-                'Notion 排期里「导出」下周四才就绪，\n下周二发会撞期。',
+                '灰度比例是否先从 10% 起步？',
                 style: TextStyle(
-                  fontSize: 15,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w500,
-                  height: 1.58,
+                  height: 1.5,
                   color: c.text,
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                '可当场问：“先发不含导出的版本，\n还是顺延两天？”\n确认后直接更新 Linear 排期。',
-                style: TextStyle(fontSize: 13.5, height: 1.56, color: c.muted),
-              ),
             ],
           ),
         ),
         const SizedBox(height: 16),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            '支持 16 家语音、24 家模型与 12 家常用工具。\n记忆与录音仅存本机，随时可改、可删、可关。',
-            style: TextStyle(fontSize: 12.5, height: 1.58, color: c.muted),
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _StepTag(label: '1. 欢迎', active: true),
+            _StepTag(label: '2. 连接识别和 AI', active: false),
+            _StepTag(label: '3. 收音和记忆', active: false),
+          ],
         ),
       ],
     ),
   );
 
-  // Step 2: Audio source — zero-Shizuku mic default + brief playback capture intro.
-  Widget _buildStep2(UiColors c) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _header(c, '选择声音来源', '线下开会与面对面只需麦克风，随时可切换。'),
-        const SizedBox(height: 16),
-        _PaperCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              _SelectRow(
-                title: '日常开会与面对面',
-                subtitle: '手机或耳机麦克风，打开就能用',
-                selected: _selectedCapture == CaptureMode.mic,
-                onTap: () => setState(() => _selectedCapture = CaptureMode.mic),
-              ),
-              _insetDivider(c),
-              _SelectRow(
-                title: '同时录手机里的声音',
-                subtitle: '支持网课、播客和允许内录的 App，开始时点一次允许即可',
-                selected: _selectedCapture == CaptureMode.playback,
-                onTap: () => setState(() => _selectedCapture = CaptureMode.playback),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        _PaperCard(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '麦克风权限',
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w500,
-                    color: c.text,
-                  ),
-                ),
-              ),
-              if (_state.mic)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.check_rounded, size: 15, color: c.text),
-                    const SizedBox(width: 4),
-                    Text(
-                      '已开启',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: c.text,
-                      ),
-                    ),
-                  ],
-                )
-              else
-                _SubtlePill(
-                  label: '去开启',
-                  onTap: () => unawaited(widget.native.requestMic()),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text(
-            '如需在同一台手机外放或戴耳机接管微信、电话，可在设置中按需开启无障碍并发或 Shizuku 增强。',
-            style: TextStyle(fontSize: 12.5, height: 1.58, color: c.muted),
-          ),
-        ),
-      ],
-    ),
-  );
-
-  // Step 3: Speech (16 presets) + AI (24 presets + same-vendor key reuse + ChatGPT OAuth).
-  Widget _buildStep3(UiColors c) {
+  // Step 2: Connect voice recognition & AI assistant (cloud-first neutral defaults).
+  Widget _buildStep2(UiColors c) {
     final sPreset = speechPresetById(_speechPresetId);
     final lPreset = llmPresetById(_llmPresetId);
     return SingleChildScrollView(
@@ -579,7 +475,7 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _header(c, '连接语音与 AI', '国内与海外服务均可接入，密钥只存本机。'),
+          _header(c, '连接识别和 AI', '支持主流云端识别和模型，密钥只存本机。'),
           const SizedBox(height: 14),
           _PaperCard(
             child: Column(
@@ -641,7 +537,7 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  '支持豆包、阿里云百炼、智谱、硅基流动、OpenAI、Groq、Gemini、Soniox 等 16 家；设备支持时也可选本机语音。',
+                  '支持豆包、阿里云百炼、智谱、硅基流动、OpenAI、Groq、Gemini、Soniox 等 16 家；设备支持时也可选本地离线。',
                   style: TextStyle(fontSize: 12, height: 1.5, color: c.muted),
                 ),
               ],
@@ -656,7 +552,7 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'AI 助手',
+                      '总结和追问模型',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -749,7 +645,7 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '内置 24 家国内外模型，也可切换其他厂商填 Key。',
+                  '内置 24 家国内外模型，之后随时可在设置里更换。',
                   style: TextStyle(fontSize: 12, height: 1.5, color: c.muted),
                 ),
               ],
@@ -760,427 +656,179 @@ class _OnboardingFlowPageState extends State<OnboardingFlowPage>
     );
   }
 
-  // Step 4: Bidirectional Memory + 12 curated MCP connectors (borderless subtle tiles).
-  Widget _buildStep4(UiColors c) {
-    final previewIds = const [
-      'notion',
-      'feishu',
-      'linear',
-      'github',
-      'jira',
-      'hubspot',
-    ];
-    final previewConnectors = [
-      for (final id in previewIds) ?connectorPresetById(id),
-    ];
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _header(c, '记忆与连接器', '记忆帮会中接上背景，连接器让会中直接推进。'),
-          const SizedBox(height: 14),
-          _PaperCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '个人记忆',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: c.text,
-                      ),
-                    ),
-                    Switch(
-                      value: _memoryOn,
-                      onChanged: (v) => setState(() => _memoryOn = v),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _memoryCtrl,
-                  minLines: 2,
-                  maxLines: 3,
-                  style: TextStyle(fontSize: 13, height: 1.5, color: c.text),
-                  decoration: InputDecoration(
-                    hintText: '我在负责下周四的客户演示，\n要提前确认演示账号、网络和参会名单。',
-                    hintStyle: TextStyle(fontSize: 13, height: 1.5, color: c.faint),
-                    filled: true,
-                    fillColor: c.background,
-                    contentPadding: const EdgeInsets.all(12),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: c.line, width: uiHairline),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: c.line, width: uiHairline),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '会中调用背景与提醒，也会持续沉淀新记忆，\n随时可改、可删、可关。',
-                  style: TextStyle(fontSize: 12, height: 1.5, color: c.muted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 14),
-          _PaperCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '外部连接器',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: c.text,
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () => unawaited(_openConnectors()),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '全部 12 家',
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: c.muted,
-                            ),
-                          ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            size: 16,
-                            color: c.muted,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: 3.1,
-                  children: [
-                    for (final preset in previewConnectors)
-                      Builder(
-                        builder: (ctx) {
-                          final linked = widget.settings.mcpServers.any(
-                            (s) => s.id == preset.id || s.url == preset.endpoint,
-                          );
-                          return InkWell(
-                            borderRadius: BorderRadius.circular(10),
-                            onTap: () => unawaited(_openConnectors()),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12),
-                              decoration: BoxDecoration(
-                                color: c.surfaceSubtle,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Row(
-                                children: [
-                                  BrandIcon(
-                                    id: preset.id,
-                                    fallbackGlyph: preset.name,
-                                    size: 20,
-                                    radius: 5,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      preset.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w500,
-                                        color: c.text,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  if (linked)
-                                    Icon(Icons.check_rounded, size: 15, color: c.text)
-                                  else
-                                    Text(
-                                      '连接',
-                                      style: TextStyle(fontSize: 12, color: c.muted),
-                                    ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '会中可查文档与进度，确认后直接建待办、写纪要；\n支持任意 MCP 地址。',
-                  style: TextStyle(fontSize: 12, height: 1.5, color: c.muted),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // Step 5: Try it — coherent preview linked to Step 4 memory + elevated monochrome orb.
-  Widget _buildStep5(UiColors c) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
+  // Step 3: Audio capture, memory starter, connectors & lock-screen summary.
+  Widget _buildStep3(UiColors c) => SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _header(c, '现场试一句', '对着麦克风说一句日常安排，体验会中实时协助。'),
-        const SizedBox(height: 16),
+        _header(c, '收音和记忆', '默认麦克风开箱即用，记忆帮助手持续接上你的上下文。'),
+        const SizedBox(height: 14),
         _PaperCard(
-          padding: const EdgeInsets.all(20),
+          padding: EdgeInsets.zero,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('刚刚听到', style: TextStyle(fontSize: 12, color: c.muted)),
-              const SizedBox(height: 8),
-              Text(
-                '“明天上午十点彩排下周四的演示，\n把流程先过一遍。”',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  height: 1.48,
-                  color: c.text,
-                ),
+              _SelectRow(
+                title: '麦克风直录（默认）',
+                subtitle: '线下开会、面对面、外放通话通用',
+                selected: _selectedCapture == CaptureMode.mic,
+                onTap: () => setState(() => _selectedCapture = CaptureMode.mic),
               ),
-              const SizedBox(height: 14),
-              Container(height: uiHairline, color: c.line),
-              const SizedBox(height: 14),
-              Text('会中实时协助', style: TextStyle(fontSize: 12, color: c.muted)),
-              const SizedBox(height: 8),
-              Text(
-                '建议顺便问：\n“演示账号和现场网络谁来提前测？”',
-                style: TextStyle(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w500,
-                  height: 1.5,
-                  color: c.text,
-                ),
+              _insetDivider(c),
+              _SelectRow(
+                title: '同时录手机里的声音',
+                subtitle: '网课、播客和允许内录的 App，开始时点一次允许即可',
+                selected: _selectedCapture == CaptureMode.playback,
+                onTap: () => setState(() => _selectedCapture = CaptureMode.playback),
               ),
-              const SizedBox(height: 6),
-              Text(
-                '来自记忆：你重点盯账号、网络与参会名单，\n可顺手记待办。',
-                style: TextStyle(fontSize: 13, height: 1.46, color: c.muted),
+              _insetDivider(c),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '麦克风权限',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w500,
+                          color: c.text,
+                        ),
+                      ),
+                    ),
+                    if (_state.mic)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.check_rounded, size: 15, color: c.text),
+                          const SizedBox(width: 4),
+                          Text(
+                            '已开启',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: c.text,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      _SubtlePill(
+                        label: '去开启',
+                        onTap: () => unawaited(widget.native.requestMic()),
+                      ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 14),
         _PaperCard(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          child: Row(
-            children: [
-              Icon(Icons.check_rounded, size: 16, color: c.text),
-              const SizedBox(width: 10),
-              Text(
-                _tryReady || _state.mic
-                    ? '收音、记忆与实时协助已就绪'
-                    : '点击下方按钮检测麦克风',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: c.text,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 26),
-        Center(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Material(
-                color: c.text,
-                shape: const CircleBorder(),
-                elevation: 4,
-                shadowColor: Colors.black26,
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: () {
-                    if (!_state.mic) {
-                      unawaited(widget.native.requestMic());
-                    }
-                    setState(() => _tryReady = true);
-                  },
-                  child: SizedBox(
-                    width: 76,
-                    height: 76,
-                    child: Icon(Icons.graphic_eq_rounded, size: 30, color: c.onText),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '个人记忆',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: c.text,
+                    ),
+                  ),
+                  Switch(
+                    value: _memoryOn,
+                    onChanged: (v) => setState(() => _memoryOn = v),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _memoryCtrl,
+                minLines: 2,
+                maxLines: 3,
+                style: TextStyle(fontSize: 13, height: 1.5, color: c.text),
+                decoration: InputDecoration(
+                  hintText: '可选：例如“我是产品经理，开会时重点关注排期和回归测试风险”。',
+                  hintStyle: TextStyle(fontSize: 13, height: 1.5, color: c.faint),
+                  filled: true,
+                  fillColor: c.background,
+                  contentPadding: const EdgeInsets.all(12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: c.line, width: uiHairline),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(color: c.line, width: uiHairline),
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                _tryReady ? '再说一句试试' : '点一下试音',
-                style: TextStyle(fontSize: 13, color: c.muted),
-              ),
             ],
           ),
         ),
-      ],
-    ),
-  );
-
-  // Step 6: Optional extras — translation is optional, lock-screen glance ready.
-  Widget _buildStep6(UiColors c) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(22, 24, 22, 16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _header(c, '按需开启', '按你的使用习惯开启，之后随时可在设置里调整。'),
-        const SizedBox(height: 16),
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text('可选功能', style: TextStyle(fontSize: 12, color: c.muted)),
-        ),
+        const SizedBox(height: 14),
         _PaperCard(
           padding: EdgeInsets.zero,
           child: Column(
             children: [
               _ToggleRow(
-                title: '外语实时翻译',
-                subtitle: '遇到跨语言对话时同步显示译文',
-                value: _translateOn,
-                onChanged: (v) => setState(() => _translateOn = v),
-              ),
-              _insetDivider(c),
-              _ToggleRow(
-                title: '锁屏实时卡片',
-                subtitle: '锁屏上直接看最新转写、总结与提示',
+                title: '锁屏显示实时要点',
+                subtitle: '通过系统通知在锁屏直接查看实时摘要',
                 value: _lockScreenShow,
                 onChanged: (v) => setState(() => _lockScreenShow = v),
               ),
               _insetDivider(c),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '悬浮字幕',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: c.text,
+              InkWell(
+                onTap: () => unawaited(_openConnectors()),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '外部连接器（可选）',
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w500,
+                                color: c.text,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '切到其他应用时继续看文字',
-                            style: TextStyle(fontSize: 12.5, color: c.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_state.overlay)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.check_rounded, size: 15, color: c.text),
-                          const SizedBox(width: 4),
-                          Text('已开启', style: TextStyle(fontSize: 13, color: c.text)),
-                        ],
-                      )
-                    else
-                      _SubtlePill(
-                        label: '开启',
-                        onTap: () => unawaited(widget.native.openOverlaySettings()),
-                      ),
-                  ],
-                ),
-              ),
-              _insetDivider(c),
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '通知权限',
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: c.text,
+                            const SizedBox(height: 3),
+                            Text(
+                              '支持 Notion、飞书、Linear 等 ${connectorPresets.length} 家工具',
+                              style: TextStyle(fontSize: 12.5, color: c.muted),
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '后台通话和录音时保持运行',
-                            style: TextStyle(fontSize: 12.5, color: c.muted),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    if (_state.notifications)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.check_rounded, size: 15, color: c.text),
-                          const SizedBox(width: 4),
-                          Text('已开启', style: TextStyle(fontSize: 13, color: c.text)),
-                        ],
-                      )
-                    else
-                      _SubtlePill(
-                        label: '开启',
-                        onTap: () => unawaited(widget.native.requestNotifications()),
+                      Text(
+                        widget.settings.mcpServers.isEmpty
+                            ? '去看看'
+                            : '${widget.settings.mcpServers.length} 个已连',
+                        style: TextStyle(fontSize: 13, color: c.muted),
                       ),
-                  ],
+                      const SizedBox(width: 4),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: c.faint),
+                    ],
+                  ),
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 10),
         Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text('更多能力', style: TextStyle(fontSize: 12, color: c.muted)),
-        ),
-        _PaperCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: [
-              _InfoRow(
-                title: '开会时实时联网核对',
-                subtitle: '遇到数据或事实自动查证并附来源',
-              ),
-              _insetDivider(c),
-              _InfoRow(
-                title: '会中直连推进与后台常驻',
-                subtitle: '对话进行中即可查资料、建待办与更新记忆',
-              ),
-            ],
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Text(
+            '实时翻译默认关闭，需要跨语言沟通或系统内录增强时随时可在设置里开启。',
+            style: TextStyle(fontSize: 12, height: 1.55, color: c.muted),
           ),
         ),
       ],
@@ -1367,35 +1015,26 @@ class _ToggleRow extends StatelessWidget {
   }
 }
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({required this.title, required this.subtitle});
-  final String title;
-  final String subtitle;
+class _StepTag extends StatelessWidget {
+  const _StepTag({required this.label, required this.active});
+  final String label;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: SizedBox(
-        width: double.infinity,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: c.text,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              subtitle,
-              style: TextStyle(fontSize: 12.5, color: c.muted),
-            ),
-          ],
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: active ? c.text : c.surfaceSubtle,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: active ? c.onText : c.muted,
         ),
       ),
     );

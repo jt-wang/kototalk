@@ -395,14 +395,14 @@ void main() {
       expect(tts, isEmpty);
       expect(call.liveSummary?.current, isNotNull);
 
-      // Switch to 实时总结 tab and verify Yuanbao-style content + personalized watchout question.
-      await tester.tap(find.byKey(const ValueKey('live-tab-summary')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('live-summary-panel')), findsOneWidget);
+      // Unified live timeline renders live summary & watchout question inline without tab switching.
+      expect(find.byKey(const ValueKey('live-tab-summary')), findsNothing);
+      expect(find.byKey(const ValueKey('live-summary-inline-card')), findsOneWidget);
       expect(find.text('Q1 产品交付排期讨论'), findsOneWidget);
-      expect(find.text('下周五先发布内测版'), findsOneWidget);
-      expect(find.text('暂缓移动端离线包'), findsOneWidget);
-      expect(find.text('整理接口文档'), findsOneWidget);
+      expect(find.textContaining('下周五先发布内测版'), findsOneWidget);
+      expect(find.textContaining('暂缓移动端离线包'), findsOneWidget);
+      expect(find.textContaining('整理接口文档'), findsOneWidget);
+      expect(find.byKey(const ValueKey('live-coaching-inline-card')), findsOneWidget);
       expect(find.textContaining('是否确认了付款账期与违约条款'), findsOneWidget);
 
       await tester.runAsync(() => call.stop());
