@@ -26,6 +26,8 @@ class NativeState {
     this.session = false,
     this.workProfile = false,
     this.inPhoneCall = false,
+    this.inVoipCall = false,
+    this.activeCallApp,
     this.accessibilityEnabled = false,
   });
 
@@ -42,6 +44,8 @@ class NativeState {
     session: m['session'] == true,
     workProfile: m['workProfile'] == true,
     inPhoneCall: m['inPhoneCall'] == true,
+    inVoipCall: m['inVoipCall'] == true,
+    activeCallApp: m['activeCallApp'] as String?,
     accessibilityEnabled: m['accessibilityEnabled'] == true,
   );
 
@@ -61,6 +65,15 @@ class NativeState {
 
   /// True when the phone currently has an active cellular voice call.
   final bool inPhoneCall;
+
+  /// True when a VoIP voice/video call (WeChat, Tencent Meeting, etc.) is active.
+  final bool inVoipCall;
+
+  /// Friendly name of the active call app when detected (e.g. `微信`, `腾讯会议`).
+  final String? activeCallApp;
+
+  /// True when either a cellular or VoIP call is active.
+  bool get hasActiveCall => inPhoneCall || inVoipCall;
 
   /// True when KotoTalk's optional AccessibilityService is enabled (allows
   /// concurrent `VOICE_RECOGNITION` capture during speakerphone VoIP calls).
@@ -202,6 +215,9 @@ abstract interface class Phone {
   /// Toggles `setShowWhenLocked` on Android so the read-only live transcript
   /// & summary surface stays visible above the lock screen during a session.
   Future<void> setLockScreenView(bool on);
+
+  /// Launches Android's native in-place package installer for a verified APK file.
+  Future<bool> installApk(String filePath);
 }
 
 /// The Android side (Bridge.kt) of a call.
@@ -399,4 +415,9 @@ class ChannelEngine implements CallEngine, Phone {
   Future<void> setLockScreenView(bool on) => _methods
       .invokeMethod<void>('setLockScreenView', on)
       .catchError((_) {});
+
+  @override
+  Future<bool> installApk(String filePath) async =>
+      await _methods.invokeMethod<bool>('installApk', {'path': filePath}) ==
+      true;
 }

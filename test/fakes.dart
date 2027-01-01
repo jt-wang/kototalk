@@ -394,6 +394,7 @@ class FakePhone implements Phone {
   final dialed = <String>[];
   int openedAccessibility = 0;
   final lockScreenViews = <bool>[];
+  final installedApks = <String>[];
   @override
   Future<bool> dialPhone(String number) async {
     dialed.add(number);
@@ -403,6 +404,11 @@ class FakePhone implements Phone {
   Future<void> openAccessibilitySettings() async => openedAccessibility++;
   @override
   Future<void> setLockScreenView(bool on) async => lockScreenViews.add(on);
+  @override
+  Future<bool> installApk(String filePath) async {
+    installedApks.add(filePath);
+    return true;
+  }
 }
 
 /// Shizuku ready; notifications and the caption bar allowed.

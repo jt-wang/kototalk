@@ -27,6 +27,7 @@ import 'pages.dart';
 import 'record.dart';
 import 'settings.dart';
 import 'speech_providers.dart';
+import 'updater.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -96,6 +97,8 @@ Future<void> main() async {
   final memory = Memory(File(p.join(dir.path, 'memory.json')));
   await memory.load();
   await settings.moveBackgroundInto(memory);
+  final updater = AppUpdater(settings: settings);
+  unawaited(updater.maybeAutoCheck());
   call = Call(
     engine: engine,
     settings: settings,
@@ -221,6 +224,7 @@ Future<void> main() async {
                 settings: settings,
                 call: call,
                 gatewayServer: gatewayServer,
+                updater: updater,
               ),
       ),
     ),

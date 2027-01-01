@@ -93,6 +93,12 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
   bool lockScreenShowContent = true;
   bool lockScreenCompanion = false;
 
+  /// Voxt-style GitHub Releases update check state.
+  bool autoCheckUpdates = true;
+  String updateEtag = '';
+  int updateLastCheckMs = 0;
+  String updateDismissedVersion = '';
+
   /// True when a brand-new user should enter the 6-step Onboarding flow.
   bool get shouldShowOnboarding =>
       loaded &&
@@ -314,6 +320,10 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
         .toSet();
     lockScreenShowContent = s('lock_screen_show_content') != 'false';
     lockScreenCompanion = s('lock_screen_companion') == 'true';
+    autoCheckUpdates = s('auto_check_updates') != 'false';
+    updateEtag = s('update_etag') ?? '';
+    updateLastCheckMs = int.tryParse(s('update_last_check_ms') ?? '') ?? 0;
+    updateDismissedVersion = s('update_dismissed_version') ?? '';
     theirLanguage = s('their_language') ?? theirLanguage;
     myLanguage = s('my_language') ?? myLanguage;
     voice = s('voice') ?? voice;
@@ -410,6 +420,10 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     'seen_spotlights',
     'lock_screen_show_content',
     'lock_screen_companion',
+    'auto_check_updates',
+    'update_etag',
+    'update_last_check_ms',
+    'update_dismissed_version',
     'their_language',
     'my_language',
     'voice',
@@ -892,6 +906,34 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
   Future<void> setLockScreenCompanion(bool v) {
     lockScreenCompanion = v;
     return _put('lock_screen_companion', '$v');
+  }
+
+  /// Unified lock-screen live glance toggle (replaces the two overlapping switches).
+  Future<void> setLockScreenViewEnabled(bool v) async {
+    lockScreenShowContent = v;
+    lockScreenCompanion = v;
+    await _put('lock_screen_show_content', '$v');
+    await _put('lock_screen_companion', '$v');
+  }
+
+  Future<void> setAutoCheckUpdates(bool v) {
+    autoCheckUpdates = v;
+    return _put('auto_check_updates', '$v');
+  }
+
+  Future<void> setUpdateCache({
+    required String etag,
+    required int lastCheckMs,
+  }) async {
+    updateEtag = etag;
+    updateLastCheckMs = lastCheckMs;
+    await _put('update_etag', etag);
+    await _put('update_last_check_ms', '$lastCheckMs');
+  }
+
+  Future<void> setUpdateDismissedVersion(String version) {
+    updateDismissedVersion = version.trim();
+    return _put('update_dismissed_version', updateDismissedVersion);
   }
 
   Future<void> setUseOmnio(bool v) {

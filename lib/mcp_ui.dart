@@ -92,7 +92,7 @@ class _McpServersPageState extends State<McpServersPage> {
                       ),
                   ],
                 ),
-                const GroupFooter('Token 存在系统密钥库，不写入日志。仅支持 https://（本机调试允许 http://127.0.0.1）。'),
+                const GroupFooter('Token 保存在系统密钥库，仅支持 https://。'),
                 const SizedBox(height: UiSpace.l),
               ] else ...[
                 const GroupFooter(
@@ -100,7 +100,7 @@ class _McpServersPageState extends State<McpServersPage> {
                 ),
                 const SizedBox(height: UiSpace.m),
               ],
-              const GroupLabel('常用连接器（12 家）'),
+              const GroupLabel('常用连接器'),
               Group(
                 children: [
                   for (final preset in connectorPresets)

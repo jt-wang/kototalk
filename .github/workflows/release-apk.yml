@@ -150,8 +150,48 @@ jobs:
             "$APKSIGNER" verify --print-certs "$apk"
           done
 
-      - name: Publish GitHub Release
+      - name: Extract localized release notes from CHANGELOG.md
+        id: notes
         if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+
+          tag = os.environ["GITHUB_REF_NAME"].strip()
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(rf"^##\s+{re.escape(tag)}\s*$", re.MULTILINE)
+          m = pattern.search(changelog)
+          notes = ""
+          if m:
+              rest = changelog[m.end():]
+              nxt = re.search(r"^##\s+v\d", rest, re.MULTILINE)
+              section = rest[:nxt.start()] if nxt else rest
+              notes = section.strip()
+          out_path = pathlib.Path("dist/RELEASE_NOTES.md")
+          out_path.parent.mkdir(parents=True, exist_ok=True)
+          gh_out = pathlib.Path(os.environ["GITHUB_OUTPUT"])
+          if notes:
+              out_path.write_text(notes + "\n", encoding="utf-8")
+              with gh_out.open("a", encoding="utf-8") as f:
+                  f.write("has_notes=true\n")
+              print(f"Extracted {len(notes)} chars for {tag}")
+          else:
+              with gh_out.open("a", encoding="utf-8") as f:
+                  f.write("has_notes=false\n")
+              print(f"No CHANGELOG section found for {tag}; using generated notes.")
+          PY
+
+      - name: Publish GitHub Release (with localized CHANGELOG notes)
+        if: startsWith(github.ref, 'refs/tags/v') && steps.notes.outputs.has_notes == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/KotoTalk-*.apk
+            dist/SHA256SUMS.txt
+          body_path: dist/RELEASE_NOTES.md
+
+      - name: Publish GitHub Release (auto-generated notes fallback)
+        if: startsWith(github.ref, 'refs/tags/v') && steps.notes.outputs.has_notes != 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |

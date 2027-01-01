@@ -226,7 +226,7 @@ class _ChatGptLoginSheetState extends State<_ChatGptLoginSheet> {
             ),
             const SizedBox(height: UiSpace.xs),
             Text(
-              '使用 OpenAI 官方 OAuth 2.0 + PKCE 动态客户端注册，可选用 ChatGPT Plus/Pro 订阅额度调用 Responses API。凭证仅保存在本机系统密钥库。',
+              '使用官方 OAuth 登录，凭证保存在本机密钥库。',
               style: TextStyle(fontSize: UiType.body, color: c.muted, height: 1.45),
             ),
             const SizedBox(height: UiSpace.m),

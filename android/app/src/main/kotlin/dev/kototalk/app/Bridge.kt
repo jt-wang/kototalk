@@ -1,6 +1,10 @@
 package dev.kototalk.app
 
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -104,8 +109,32 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) : Shizuku
         }
     }
 
+    @Volatile private var wasInAnyCall = false
+
+    private val callPromptChannelId = "kototalk_call_prompt"
+    private val callPromptNotificationId = 2042
+    private val knownCallApps = mapOf(
+        "com.tencent.mm" to "微信",
+        "com.tencent.wemeet.app" to "腾讯会议",
+        "com.ss.android.lark" to "飞书",
+        "com.larksuite.suite" to "飞书",
+        "us.zoom.videomeetings" to "Zoom",
+        "com.whatsapp" to "WhatsApp",
+        "com.alibaba.android.rimet" to "钉钉",
+        "org.telegram.messenger" to "Telegram",
+        "com.microsoft.teams" to "Teams",
+    )
+
     init {
         shizuku.addListener(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            try {
+                val am = context.getSystemService(AudioManager::class.java)
+                am?.addOnModeChangedListener(context.mainExecutor) { mode ->
+                    handleAudioModeChanged(mode)
+                }
+            } catch (_: Exception) { }
+        }
         methods.setMethodCallHandler { call, result ->
             when (call.method) {
                 "state" -> result.success(state())
@@ -165,6 +194,30 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) : Shizuku
                     keepShowWhenLocked = on
                     (activity as? MainActivity)?.setShowWhenLockedCompat(on)
                     result.success(null)
+                }
+                "installApk" -> {
+                    val path = call.argument<String>("path") ?: ""
+                    val apkFile = File(path)
+                    if (!apkFile.exists() || !apkFile.isFile) {
+                        result.success(false)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                        !context.packageManager.canRequestPackageInstalls()
+                    ) {
+                        open(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:${context.packageName}"),
+                            )
+                        )
+                        result.success(false)
+                    } else {
+                        val authority = "${context.packageName}.fileprovider"
+                        val uri = FileProvider.getUriForFile(context, authority, apkFile)
+                        val intent = Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(uri, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        result.success(open(intent))
+                    }
                 }
                 "monitorVolume" -> {
                     val v = (call.arguments as Number).toFloat()
@@ -328,11 +381,88 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) : Shizuku
         // A work-profile copy of the app has its own settings and records.
         "workProfile" to context.getSystemService(android.os.UserManager::class.java).isManagedProfile,
         "inPhoneCall" to run {
-            val m = context.getSystemService(android.media.AudioManager::class.java)?.mode ?: 0
-            m == android.media.AudioManager.MODE_IN_CALL || m == 5
+            val m = context.getSystemService(AudioManager::class.java)?.mode ?: 0
+            m == AudioManager.MODE_IN_CALL || m == 5
         },
+        "inVoipCall" to run {
+            val m = context.getSystemService(AudioManager::class.java)?.mode ?: 0
+            m == AudioManager.MODE_IN_COMMUNICATION
+        },
+        "activeCallApp" to detectActiveCallApp(),
         "accessibilityEnabled" to (CallAccessibilityService.activeInstance != null),
     )
+
+    private fun detectActiveCallApp(): String? {
+        val am = context.getSystemService(AudioManager::class.java) ?: return null
+        val mode = am.mode
+        if (mode != AudioManager.MODE_IN_COMMUNICATION && mode != AudioManager.MODE_IN_CALL && mode != 5) {
+            return null
+        }
+        return try {
+            for (cfg in am.activeRecordingConfigurations) {
+                val pkg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    try {
+                        val field = cfg.javaClass.getMethod("getClientPackageName")
+                        field.invoke(cfg) as? String
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                if (pkg != null && knownCallApps.containsKey(pkg)) {
+                    return knownCallApps[pkg]
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun handleAudioModeChanged(mode: Int) {
+        val inCall = mode == AudioManager.MODE_IN_CALL ||
+            mode == 5 ||
+            mode == AudioManager.MODE_IN_COMMUNICATION
+        val entered = inCall && !wasInAnyCall
+        wasInAnyCall = inCall
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (!inCall || session) {
+            nm?.cancel(callPromptNotificationId)
+        } else if (entered && activity == null) {
+            val canNotify = Build.VERSION.SDK_INT < 33 ||
+                context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (canNotify && nm != null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(
+                        callPromptChannelId,
+                        "通话记录提醒",
+                        NotificationManager.IMPORTANCE_DEFAULT,
+                    ).apply { setShowBadge(false) }
+                )
+                val appLabel = detectActiveCallApp()
+                val title = if (appLabel != null) "检测到${appLabel}通话" else "检测到通话中"
+                val openIntent = Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val pi = PendingIntent.getActivity(
+                    context,
+                    callPromptNotificationId,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val n = Notification.Builder(context, callPromptChannelId)
+                    .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                    .setContentTitle(title)
+                    .setContentText("点此立刻开始记录")
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build()
+                nm.notify(callPromptNotificationId, n)
+            }
+        }
+        notifyState()
+    }
 
     fun notifyState() = main.post { stateSink?.success(state()) }
 
@@ -428,6 +558,7 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) : Shizuku
     /** Null when the session is starting (wait for "started" or "ended"), otherwise why not. */
     private fun start(captureMode: String): String? {
         if (session) return "已经在进行中"
+        context.getSystemService(NotificationManager::class.java)?.cancel(callPromptNotificationId)
         activeCaptureMode = captureMode
         if (captureMode == "mic" || captureMode == "playback" || captureMode == "accessibilityMic") {
             val hasMic = context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

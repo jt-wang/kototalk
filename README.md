@@ -8,20 +8,22 @@ Real-time meeting companion, live transcript & summary, and optional bidirection
 - **`KotoTalk-vX.Y.Z-android-arm64-v8a.apk`** — smaller build for modern 64-bit ARM phones.
 - **`SHA256SUMS.txt`** — SHA-256 checksums for both APKs, signed with the fixed KotoTalk release certificate (`CN=Jingtao Wang, OU=KotoTalk, O=jingtao.io`) for seamless upgrades.
 
-Created by [Jingtao Wang](https://jingtao.io). Bring your own API keys (or use Sign in with ChatGPT). Audio routing, memory, and call records stay on your device.
+Created by [Jingtao Wang](https://jingtao.io) ([kototalk.jingtao.io](https://kototalk.jingtao.io), [@thejingtao](https://x.com/thejingtao), `hi@jingtao.io`). Bring your own API keys (or use Sign in with ChatGPT). Audio routing, memory, and call records stay on your device.
 
 ## Screenshots
 
 Captured on Android 15 emulator (`pool-api35`, light and dark monochrome themes):
 
-| Welcome & Live Assist | Memory & Connectors | Home (Light) | Providers & Settings (Dark) |
+| Welcome & Visual Preview | About & Auto-Update | Home (Light) | Settings (Dark) |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/01-welcome.png" width="210" alt="Welcome and live assist example"> | <img src="docs/screenshots/02-memory-connectors.png" width="210" alt="Memory and MCP connectors with brand icons"> | <img src="docs/screenshots/03-home-light.png" width="210" alt="Home screen in light mode"> | <img src="docs/screenshots/04-settings-dark.png" width="210" alt="Providers and settings in dark mode"> |
+| <img src="docs/screenshots/01-welcome.png" width="210" alt="Welcome and visual preview"> | <img src="docs/screenshots/02-about-updates.png" width="210" alt="About and GitHub Releases auto-update"> | <img src="docs/screenshots/03-home-light.png" width="210" alt="Home screen in light mode"> | <img src="docs/screenshots/04-settings-dark.png" width="210" alt="Settings cards in dark mode"> |
 
 ## What It Does
 
-- **Record, translate, or let AI handle the call**: Use KotoTalk for everyday calls and offline meetings without forcing translation. Switch naturally between record-only with live summary, two-way call translation, live bilingual captions, and steerable AI call handling.
-- **Live meeting summary and web verification**: A rolling summary tab inside every active conversation (offline mic, headset, VoIP, or carrier call) tracks the topic, key points, decisions, action items, open questions, and suggested follow-up questions as people speak. Powered by `flutter_agent_harness` (MIT), the live agent supports mid-run steering, instant cancellation, keyless DuckDuckGo web verification with source citations, and read-only external MCP lookup under strict mobile timeout and memory caps.
+- **One-tap recording and on-demand translation**: Keep the bottom `开始 / 记录 / 设置` bar for fast access to history and settings, tap anywhere on Home to start recording immediately, and toggle inline bilingual translation (`翻译`) only when you need it inside an active session.
+- **Smart phone and VoIP call prompts**: Detects active cellular calls and Android VoIP calls (`微信`, `腾讯会议`, `飞书`, `Zoom`, `WhatsApp`, `钉钉`, `Telegram`, `Teams`) to surface a quiet one-tap prompt to start recording.
+- **Live meeting summary and web verification**: An inline rolling summary inside the unified live timeline tracks the topic, key points, decisions, action items, open questions, and suggested follow-up questions as people speak. Powered by `flutter_agent_harness` (MIT), the live agent supports mid-run steering, instant cancellation, keyless DuckDuckGo web verification with source citations, and read-only external MCP lookup under strict mobile timeout and memory caps.
+- **GitHub Releases auto-update**: Checks for new releases every 24 hours with ETag caching, displays a non-intrusive dismissible banner on Home, verifies `SHA256SUMS.txt` before installing signed APK updates in place, and links to the exact source commit.
 - **Progressive user memory**: With your consent, the assistant gradually learns your role, strengths, blind spots, preferences, and ongoing priorities across conversations so it can surface sharper follow-up questions in the moment. Everything is categorized, visible, editable, and deletable.
 - **Adaptive noise suppression and routing**: Automatic acoustic routing across call audio, headset mic, and built-in phone mic, backed by a pure-Go adaptive DSP front-end (`native/koto_dsp`, SNR-gated GTCRN), Android hardware `NoiseSuppressor`, and a conditional live denoise indicator.
 - **Clean protocol separation**: Session lifecycle, AI turn isolation, interrupt truncation, and MCP tooling delegate to [KotoCore](https://github.com/jt-wang/kotocore) (MIT, zero Shizuku). All Android Shizuku audio routing lives strictly inside `packages/koto_call_audio/`.

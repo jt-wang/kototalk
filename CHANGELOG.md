@@ -1,5 +1,31 @@
 # Changelog
 
+## v0.6.0
+
+Card-grouped UX overhaul, full-canvas Home tap, on-demand live translation, smart call detection, and built-in GitHub Releases auto-update.
+
+<!-- lang:zh -->
+## 中文
+
+重做卡片式界面，首页轻点即开始记录，按需开启实时翻译，支持通话自动检测与内置更新。
+
+- **首页轻点即记**：保留底部「开始、记录、设置」三栏，去掉前置模式切换，点击首页空白处或主按钮即可开始记录。
+- **按需实时翻译**：普通会议默认隐藏通话专属控件，右上角新增「翻译」开关，记录中可随时开启双语翻译。
+- **通话检测提醒**：自动识别系统来电与微信、腾讯会议、飞书、Zoom、WhatsApp、钉钉、Telegram、Teams 通话，后台发送静默通知，回到首页一键开始。
+- **设置分组与两步引导**：设置精简为「核心、辅助、应用」三张卡片共 10 项，保存云端 Key 时自动启用权限，首次引导简化为两步。
+- **应用内更新**：每日一次静默检查 GitHub 新版本，支持 `SHA256SUMS.txt` 校验并调起系统安装器，新增官网与作者联系入口。
+
+<!-- lang:en -->
+## English
+
+Card-grouped UX overhaul, full-canvas Home tap, on-demand live translation, smart call detection, and built-in GitHub Releases auto-update.
+
+- **Full-canvas Home & 3-tab navigation**: Keeps the bottom Start, Records, and Settings tabs with Material 3 pill indicators, removes upfront mode switching, and makes the entire Home canvas tappable to start recording.
+- **On-demand live translation**: Plain meetings hide call-specific controls; a top-right Translate toggle enables inline bilingual translation inside the active timeline without restarting the session.
+- **Phone & VoIP call detection**: Detects cellular calls and `MODE_IN_COMMUNICATION` VoIP calls (WeChat, Tencent Meeting, Feishu, Zoom, WhatsApp, DingTalk, Telegram, Teams), posts a quiet auto-cancel notification in the background, and offers a dismissible one-tap Start prompt on Home.
+- **Grouped Settings & 2-step onboarding**: Organizes Settings into 3 calm cards (10 rows total) with dedicated subpages, auto-consent on saving cloud API keys, a unified lock-screen toggle, and collapsed advanced fields. Condenses onboarding to 2 visual steps.
+- **Built-in auto-update & contact links**: Checks GitHub Releases once every 24 hours with ETag caching, shows a dismissible Home banner, verifies `SHA256SUMS.txt` before launching Android's in-place installer, and adds build commit, `kototalk.jingtao.io`, and author contact links.
+
 ## v0.5.0
 
 Clean Voxt-inspired UI overhaul focused on single-action capture, a unified live meeting timeline, a 3-step onboarding walkthrough, and plain-language Settings.

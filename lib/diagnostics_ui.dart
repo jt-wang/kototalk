@@ -109,14 +109,14 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                   Cell(
                     key: const ValueKey('diag-toggle-enabled'),
                     title: '记录诊断日志',
-                    detail: '默认仅记录事件时间、电平、信噪比和错误码，不存密钥与音频',
+                    detail: '记录电平、信噪比与错误码，不含密钥和音频',
                     switchValue: cfg.enabled,
                     onSwitch: (v) => _log.setConfig(cfg.copyWith(enabled: v)),
                   ),
                   Cell(
                     key: const ValueKey('diag-toggle-text'),
-                    title: '包含转写文本（排障用）',
-                    detail: '默认关闭；仅在反馈识别异常且愿意附带文字时临时开启',
+                    title: '附带对话文本',
+                    detail: '排查识别问题时开启',
                     switchValue: cfg.includeTextContent,
                     onSwitch: (v) =>
                         _log.setConfig(cfg.copyWith(includeTextContent: v)),

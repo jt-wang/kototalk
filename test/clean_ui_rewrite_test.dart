@@ -134,9 +134,11 @@ void main() {
       });
       await tester.pumpAndSettle();
 
-      // Single hero start action + quiet mode pill.
+      // Single hero start action + full-canvas tap, zero mode pill.
+      expect(find.byKey(const ValueKey('hero-start-canvas')), findsOneWidget);
       expect(find.byKey(const ValueKey('hero-start-button')), findsOneWidget);
-      expect(find.byKey(const ValueKey('pill-mode-lang')), findsOneWidget);
+      expect(find.byKey(const ValueKey('pill-mode-lang')), findsNothing);
+      expect(find.byKey(const ValueKey('home-appbar-ask-ai')), findsNothing);
       expect(find.text('开始'), findsOneWidget);
       expect(find.text('记录'), findsOneWidget);
       expect(find.text('设置'), findsOneWidget);
@@ -209,7 +211,7 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('OnboardingFlowPage is a crisp 3-step flow with generic synthetic copy', (tester) async {
+  testWidgets('OnboardingFlowPage is a crisp 2-step flow with generic synthetic copy', (tester) async {
     final freshSettings = CallSettings(MemoryStorage());
     await freshSettings.load();
     var finished = false;
@@ -227,23 +229,18 @@ void main() {
     );
 
     // Step 1: Welcome
-    expect(find.text('KotoTalk'), findsOneWidget);
-    expect(find.text('开始设置'), findsOneWidget);
+    expect(find.textContaining('开会、通话'), findsOneWidget);
+    expect(find.text('开始使用'), findsOneWidget);
     expect(find.textContaining('登录页和支付回调回归测试'), findsOneWidget);
     expect(find.textContaining('步骤 1 / 6'), findsNothing);
 
-    // Step 1 -> Step 2 (Connect voice & AI)
+    // Step 1 -> Step 2 (Mic + voice/AI connect)
     await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
     await tester.pumpAndSettle();
-    expect(find.text('连接识别和 AI'), findsOneWidget);
-
-    // Step 2 -> Step 3 (Audio & memory)
-    await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
-    await tester.pumpAndSettle();
-    expect(find.text('收音和记忆'), findsOneWidget);
+    expect(find.text('只需两项准备'), findsOneWidget);
     expect(find.text('进入 KotoTalk'), findsOneWidget);
 
-    // Finish on Step 3!
+    // Finish on Step 2!
     await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
     await tester.pumpAndSettle();
     expect(finished, isTrue);
@@ -270,9 +267,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Top-level plain groups visible, developer jargon hidden.
-    expect(find.text('声音和场景'), findsOneWidget);
-    expect(find.text('识别和 AI'), findsOneWidget);
+    // Top-level Voxt iOS cards visible, developer jargon hidden.
+    expect(find.text('核心'), findsOneWidget);
+    expect(find.text('辅助'), findsOneWidget);
+    expect(find.text('应用'), findsOneWidget);
     expect(find.text('作为 iPhone 网关运行'), findsNothing);
     expect(find.textContaining('通话网关'), findsNothing);
     expect(find.textContaining('免 Root 只读探针'), findsNothing);
@@ -285,7 +283,7 @@ void main() {
     await tester.tap(adv);
     await tester.pumpAndSettle();
 
-    expect(find.text('高级实验功能'), findsOneWidget);
+    expect(find.text('高级与实验'), findsOneWidget);
     expect(find.text('作为 iPhone 网关运行'), findsOneWidget);
   });
 }

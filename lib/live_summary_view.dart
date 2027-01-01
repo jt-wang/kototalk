@@ -52,7 +52,7 @@ class LiveSummaryPanel extends StatelessWidget {
               ),
               const SizedBox(height: 6),
               Text(
-                '支持 DeepSeek、通义千问、豆包、智谱 GLM、Kimi、ChatGPT 等，线下会议和通话都能实时提炼要点。',
+                '在设置中配置模型即可开启。',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: UiType.body, color: c.muted, height: 1.45),
               ),

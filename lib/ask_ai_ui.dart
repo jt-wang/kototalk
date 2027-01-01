@@ -848,7 +848,7 @@ class _AskAiChatViewState extends State<AskAiChatView> {
     final subtitle = [
       scopeTitle,
       if (_selectedTags.isNotEmpty) _selectedTags.map((t) => '#$t').join(' '),
-    ].join(' · ');
+    ].join('，');
 
     if (widget.embedded) {
       return _buildBody(context, scope);
@@ -862,7 +862,7 @@ class _AskAiChatViewState extends State<AskAiChatView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              _thread.isGlobal ? '问 AI' : '问 AI · 本通通话',
+              _thread.isGlobal ? '问 AI' : '问 AI（本通）',
               style: TextStyle(
                 fontSize: UiType.item,
                 fontWeight: FontWeight.w600,

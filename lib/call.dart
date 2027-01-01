@@ -230,6 +230,20 @@ class Call extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Toggles inline bilingual translation on demand during a live session.
+  Future<void> setLiveTranslate(bool on) async {
+    await settings.setTranslate(on);
+    _translating = on;
+    if (running) {
+      _speaker?.stop();
+      _speaker = _newSpeaker();
+      _me?.rest();
+      _them?.rest();
+      if (settings.showCaptions) _showCaptions();
+    }
+    notifyListeners();
+  }
+
   /// 试音: one sentence in the user's language, said back in the other
   /// side's as the call would say it. Not while a call runs: the plugin
   /// records the microphone by itself.

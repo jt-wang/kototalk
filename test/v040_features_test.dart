@@ -252,20 +252,15 @@ void main() {
         ),
       ),
     );
-    expect(find.text('KotoTalk'), findsOneWidget);
-    expect(find.text('开始设置'), findsOneWidget);
+    expect(find.textContaining('开会、通话'), findsOneWidget);
+    expect(find.text('开始使用'), findsOneWidget);
 
-    // Step 1 -> Step 2 (Connect voice & AI)
+    // Step 1 -> Step 2 (Mic + voice/AI connect)
     await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
     await tester.pumpAndSettle();
-    expect(find.text('连接识别和 AI'), findsOneWidget);
+    expect(find.text('只需两项准备'), findsOneWidget);
 
-    // Step 2 -> Step 3 (Audio & memory)
-    await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
-    await tester.pumpAndSettle();
-    expect(find.text('收音和记忆'), findsOneWidget);
-
-    // Finish on Step 3 (persists CaptureMode.mic & completes onboarding)
+    // Finish on Step 2 (persists CaptureMode.mic & completes onboarding)
     await tester.tap(find.byKey(const ValueKey('onboarding-primary-btn')));
     await tester.pumpAndSettle();
     expect(settings.captureMode, CaptureMode.mic);
@@ -318,7 +313,7 @@ void main() {
         home: McpServersPage(settings: settings),
       ),
     );
-    expect(find.text('常用连接器（12 家）'), findsOneWidget);
+    expect(find.text('常用连接器'), findsOneWidget);
     expect(find.byKey(const ValueKey('mcp-preset-notion')), findsOneWidget);
     expect(find.byKey(const ValueKey('mcp-preset-feishu')), findsOneWidget);
     expect(find.byKey(const ValueKey('mcp-preset-linear')), findsOneWidget);
@@ -392,12 +387,20 @@ void main() {
         home: SettingsPage(settings: settings, phone: FakePhone()),
       ),
     );
+    final aboutRow = find.byKey(const ValueKey('settings-about-updates'));
+    await tester.scrollUntilVisible(aboutRow, 400);
+    await tester.ensureVisible(aboutRow);
+    await tester.pumpAndSettle();
+    await tester.tap(aboutRow);
+    await tester.pumpAndSettle();
+    expect(find.text('kototalk.jingtao.io'), findsOneWidget);
+    expect(find.text('@thejingtao'), findsOneWidget);
+    expect(find.text('hi@jingtao.io'), findsOneWidget);
+
     final row = find.byKey(const ValueKey('settings-open-source-licenses'));
     await tester.scrollUntilVisible(row, 400);
     await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    expect(find.text('Jingtao Wang'), findsOneWidget);
-    expect(find.text('https://jingtao.io'), findsOneWidget);
     await tester.tap(row);
     await tester.pumpAndSettle();
     expect(find.text('开源许可与商标声明'), findsOneWidget);

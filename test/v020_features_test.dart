@@ -116,10 +116,9 @@ void main() {
         ),
       );
       final providerCell = find.byKey(const ValueKey('settings-llm-provider'));
-      await tester.scrollUntilVisible(providerCell, 300);
-      await tester.ensureVisible(providerCell);
-      await tester.pumpAndSettle();
       await tester.tap(providerCell);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('当前模型'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('choice-doubao')));
       await tester.pumpAndSettle();
@@ -131,8 +130,19 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(modelCell);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'ep-20261230-demo');
-      await tester.tap(find.text('保存'));
+      await tester.enterText(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(TextField),
+        ),
+        'ep-20261230-demo',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('保存'),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(settings.llmModel, 'ep-20261230-demo');
     });
@@ -354,7 +364,6 @@ void main() {
         ),
       );
       await tester.pump();
-      expect(find.text('仅记录（不翻译）'), findsOneWidget);
       expect(find.text('开始记录'), findsOneWidget);
       // No pricing leak on Home.
       expect(find.textContaining('\$0.04'), findsNothing);
@@ -430,12 +439,13 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Call detected strip lets user switch cleanly between record-only & translate.
+      // Call detected strip offers one-tap start or dismiss.
       expect(find.byKey(const ValueKey('call-detected-strip')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('call-mode-record')));
+      expect(find.text('检测到通话中'), findsOneWidget);
+      expect(find.byKey(const ValueKey('call-detected-start')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('call-detected-dismiss')));
       await tester.pumpAndSettle();
-      expect(settings.translate, isFalse);
-      expect(find.text('接入通话记录'), findsOneWidget);
+      expect(find.byKey(const ValueKey('call-detected-strip')), findsNothing);
 
       // Zero overflow & zero centered middots in rendered UI.
       expect(tester.takeException(), isNull);

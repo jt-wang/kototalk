@@ -126,10 +126,10 @@ void main() {
     phone.set(readyPhone);
     await pumpApp(tester);
     await tester.pump();
-    await tester.tap(find.text('开始通话翻译'));
+    await tester.tap(find.byKey(const ValueKey('hero-start-button')));
     await tester.pump();
     expect(find.text('结束'), findsOneWidget);
-    expect(find.textContaining('没人说话时不计费'), findsOneWidget);
+    expect(find.text('正在聆听'), findsOneWidget);
 
     for (var i = 0; i < 10; i++) {
       engine.audioOut.add(AudioBlock(hush(), tone()));
@@ -187,7 +187,7 @@ void main() {
     phone.set(readyPhone);
     await pumpApp(tester);
     await tester.pump();
-    await tester.tap(find.text('开始通话翻译'));
+    await tester.tap(find.byKey(const ValueKey('hero-start-button')));
     await tester.pump();
     for (var i = 0; i < 10; i++) {
       engine.audioOut.add(AudioBlock(hush(), tone()));
@@ -232,7 +232,7 @@ void main() {
     phone.set(readyPhone);
     await pumpApp(tester);
     await tester.pump();
-    await tester.tap(find.text('开始通话翻译'));
+    await tester.tap(find.byKey(const ValueKey('hero-start-button')));
     await tester.pump();
     for (var i = 0; i < 10; i++) {
       engine.audioOut.add(AudioBlock(hush(), tone()));
@@ -265,7 +265,7 @@ void main() {
       phone.set(readyPhone);
       await pumpApp(tester);
       await tester.pump();
-      await tester.tap(find.text('开始通话翻译'));
+      await tester.tap(find.byKey(const ValueKey('hero-start-button')));
       await tester.pump();
 
       final mic = find.bySemanticsLabel('按住对助手说');
@@ -303,7 +303,7 @@ void main() {
     phone.set(readyPhone);
     await pumpApp(tester);
     await tester.pump();
-    await tester.tap(find.text('开始通话翻译'));
+    await tester.tap(find.byKey(const ValueKey('hero-start-button')));
     await tester.pump();
     final hold = await tester.startGesture(
       tester.getCenter(find.bySemanticsLabel('按住对助手说')),
@@ -332,14 +332,15 @@ void main() {
     phone.set(readyPhone);
     await pumpApp(tester);
     await tester.pump();
-    await tester.tap(find.text('开始通话翻译'));
+    await tester.tap(find.byKey(const ValueKey('hero-start-button')));
     await tester.pump();
     await tester.tap(find.byTooltip('设置'));
     for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
+    await tester.tap(find.byKey(const ValueKey('settings-translation')));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自己听'), 300);
-    expect(find.textContaining('换麦克风从下一通电话起生效'), findsOneWidget);
     expect(find.text('试音'), findsNothing);
 
     await tester.runAsync(() => call.stop());
@@ -503,10 +504,12 @@ void main() {
     tester,
   ) async {
     await settings.setLanguages('ja', 'zh');
-    await pumpApp(tester);
-    await tester.pump();
-    // Mode & language live cleanly inside the quick-config bottom sheet.
-    await tester.tap(find.byKey(const ValueKey('pill-mode-lang')));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: uiTheme(Brightness.light),
+        home: TranslationSettingsPage(settings: settings, phone: phone),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('我说'), findsOneWidget);
     await tester.tap(find.byTooltip('对调'));
@@ -521,21 +524,21 @@ void main() {
     await tester.pumpAndSettle();
     expect((settings.myLanguage, settings.theirLanguage), ('ja', 'en'));
 
-    // 只转写: no part that needs a translation, and online auto-identifies all languages.
-    await tester.tap(find.text('用法'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('choice-false')));
+    // Off: no part that needs a translation (`speak`/`read` hidden in Parts).
+    await tester.tap(find.byKey(const ValueKey('settings-translate-toggle')));
     await tester.pumpAndSettle();
     expect(settings.translate, isFalse);
-    expect(find.text('自动识别所有语言'), findsOneWidget);
-    // Open Parts sheet directly from the mode sheet to verify speak/read are hidden.
-    await tester.tap(find.byKey(const ValueKey('sheet-open-parts')));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: uiTheme(Brightness.light),
+        home: Scaffold(body: Parts(settings: settings)),
+      ),
+    );
     await tester.pumpAndSettle();
     for (final part in [partSpeak, partRead]) {
       expect(find.byKey(ValueKey('part-$part')), findsNothing);
     }
     expect(find.byKey(const ValueKey('part-mine')), findsOneWidget);
-    expect(find.textContaining('两边都用 Soniox 识别'), findsOneWidget);
   });
 
   testWidgets('the memory page edits, deletes and turns memory off', (
@@ -751,7 +754,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView), const Offset(0, 5000));
       await tester.pumpAndSettle();
-      expect(find.text('跨设备音频接力（实验）'), findsOneWidget);
+      expect(find.text('跨设备接力'), findsOneWidget);
       expect(find.text('预览字幕条'), findsNothing);
       expect(phone.previews, [true, true]);
       await tester.pumpWidget(const SizedBox());

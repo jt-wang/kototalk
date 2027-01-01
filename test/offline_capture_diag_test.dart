@@ -281,6 +281,12 @@ void main() {
         home: SettingsPage(settings: settings, phone: FakePhone()),
       ),
     );
+    final adv = find.byKey(const ValueKey('settings-advanced-experiments'));
+    await tester.scrollUntilVisible(adv, 400);
+    await tester.ensureVisible(adv);
+    await tester.pumpAndSettle();
+    await tester.tap(adv);
+    await tester.pumpAndSettle();
     final row = find.byKey(const ValueKey('settings-diagnostics'));
     await tester.scrollUntilVisible(row, 400);
     await tester.ensureVisible(row);
@@ -299,7 +305,7 @@ void main() {
     );
     await tester.pump();
     expect(find.text('收音正常'), findsOneWidget);
-    expect(find.text('包含转写文本（排障用）'), findsOneWidget);
+    expect(find.text('附带对话文本'), findsOneWidget);
   });
 
   test('ChunkedHttpSttSession skips pure silence without HTTP upload', () async {

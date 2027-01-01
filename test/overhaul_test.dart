@@ -168,10 +168,8 @@ void main() {
       expect(find.byKey(const ValueKey('hero-start-card')), findsOneWidget);
       expect(find.byKey(const ValueKey('hero-start-button')), findsOneWidget);
       expect(find.byKey(const ValueKey('setup-banner')), findsNothing);
-      // Defaults to auto language detection!
-      expect(find.textContaining('自动识别 → 中文'), findsWidgets);
-
-      // Home stays clean: recent history lives in the 记录 tab.
+      // Home stays clean (no mode pill or history list); recent history lives in the 记录 tab.
+      expect(find.byKey(const ValueKey('pill-mode-lang')), findsNothing);
       expect(find.byKey(const ValueKey('recent-call-2')), findsNothing);
       await tester.runAsync(() async {
         await tester.tap(find.byKey(const ValueKey('nav-tab-records')));
@@ -502,10 +500,9 @@ void main() {
       );
 
       final providerCell = find.byKey(const ValueKey('settings-llm-provider'));
-      await tester.scrollUntilVisible(providerCell, 300);
-      await tester.ensureVisible(providerCell);
-      await tester.pumpAndSettle();
       await tester.tap(providerCell);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('当前模型'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('choice-chatgpt')));
       await tester.pumpAndSettle();
@@ -588,8 +585,10 @@ void main() {
         ),
       );
 
+      final aiCell = find.byKey(const ValueKey('settings-llm-provider'));
+      await tester.tap(aiCell);
+      await tester.pumpAndSettle();
       final loginCell = find.byKey(const ValueKey('settings-chatgpt-login'));
-      await tester.scrollUntilVisible(loginCell, 300);
       await tester.ensureVisible(loginCell);
       await tester.pumpAndSettle();
       await tester.runAsync(() async {

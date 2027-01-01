@@ -17,7 +17,7 @@ import 'languages.dart';
 
 /// Shown in the export's app_version.
 const appVersion =
-    '0.5.0 (${String.fromEnvironment('GIT_COMMIT', defaultValue: 'dev')})';
+    '0.6.0 (${String.fromEnvironment('GIT_COMMIT', defaultValue: 'dev')})';
 
 /// One sentence of the call.
 class Line {

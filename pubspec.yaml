@@ -1,7 +1,7 @@
 name: kototalk
 description: "通话翻译：网络通话里的双向实时翻译，加上替你说话的 agent。"
 publish_to: 'none'
-version: 0.5.0+40
+version: 0.6.0+41
 
 environment:
   sdk: ^3.12.2
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_agent_harness: 1.0.927
+  crypto: ^3.0.6
   http: ^1.6.0
   path_provider: ^2.1.5
   path: ^1.9.1
