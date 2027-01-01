@@ -15,6 +15,7 @@ import 'cost.dart';
 import 'languages.dart';
 import 'llm.dart';
 import 'memory.dart';
+import 'provider_store.dart';
 import 'speech_providers.dart';
 
 /// How KotoTalk captures audio on Android.
@@ -99,6 +100,9 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
   int updateLastCheckMs = 0;
   String updateDismissedVersion = '';
 
+  /// Unlocked by tapping Version 7 times (mirrors Voxt iOS Developer options).
+  bool developerOptionsUnlocked = false;
+
   /// True when a brand-new user should enter the 6-step Onboarding flow.
   bool get shouldShowOnboarding =>
       loaded &&
@@ -111,6 +115,22 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
   /// Per-preset saved cloud ASR API keys so switching providers never leaks
   /// or wipes another vendor's credentials.
   final Map<String, String> _speechKeys = {};
+
+  /// Per-preset saved LLM API keys (symmetric to [_speechKeys]) so multiple
+  /// language model providers coexist without overwriting each other.
+  final Map<String, String> _llmKeys = {};
+
+  ProviderModelStore? _providerStore;
+
+  /// Single Source of Truth store for provider accounts and active models.
+  ProviderModelStore get providerStore =>
+      _providerStore ??= ProviderModelStore(this);
+
+  /// Returns the saved LLM key for [presetId] without falling back across vendors.
+  String llmKeyFor(String presetId) {
+    if (presetId == chatgptPresetId) return '';
+    return _llmKeys[presetId] ?? (presetId == llmPreset ? llmKey : '');
+  }
 
   /// Returns the saved key for [presetId] without falling back across vendors.
   String speechKeyFor(String presetId) {
@@ -126,7 +146,7 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     if (stored.trim().isNotEmpty) return stored.trim();
     if (shareSpeechLlmKey &&
         speechPresetById(speechPreset).sharedLlmPresetId == llmPreset) {
-      return llmKey.trim();
+      return llmKeyFor(llmPreset).trim();
     }
     return '';
   }
@@ -324,6 +344,7 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     updateEtag = s('update_etag') ?? '';
     updateLastCheckMs = int.tryParse(s('update_last_check_ms') ?? '') ?? 0;
     updateDismissedVersion = s('update_dismissed_version') ?? '';
+    developerOptionsUnlocked = s('developer_options_unlocked') == 'true';
     theirLanguage = s('their_language') ?? theirLanguage;
     myLanguage = s('my_language') ?? myLanguage;
     voice = s('voice') ?? voice;
@@ -338,6 +359,23 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     llmBaseUrl = s('llm_base_url') ?? llmBaseUrl;
     llmModel = s('llm_model') ?? llmModel;
     llmKey = s('llm_key') ?? '';
+    _llmKeys.clear();
+    for (final p in llmPresets) {
+      if (p.id == chatgptPresetId) continue;
+      final saved = s('llm_key_${p.id}');
+      if (saved != null && saved.trim().isNotEmpty) {
+        _llmKeys[p.id] = saved.trim();
+      }
+    }
+    // Migrate legacy single llm_key slot into the active non-ChatGPT preset.
+    if (llmPreset != chatgptPresetId &&
+        llmKey.trim().isNotEmpty &&
+        !_llmKeys.containsKey(llmPreset)) {
+      _llmKeys[llmPreset] = llmKey.trim();
+    }
+    if (llmPreset != chatgptPresetId) {
+      llmKey = _llmKeys[llmPreset] ?? '';
+    }
     llmConsent = s('llm_consent') ?? '';
     final cgModel = s('chatgpt_model');
     if (cgModel != null && cgModel.trim().isNotEmpty) {
@@ -424,6 +462,7 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     'update_etag',
     'update_last_check_ms',
     'update_dismissed_version',
+    'developer_options_unlocked',
     'their_language',
     'my_language',
     'voice',
@@ -466,6 +505,8 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     'gateway_server_token',
     for (final p in speechPresets)
       if (p.id != 'soniox') 'speech_key_${p.id}',
+    for (final p in llmPresets)
+      if (p.id != chatgptPresetId) 'llm_key_${p.id}',
   ];
 
   Future<void> setGatewayEnabled(bool v) {
@@ -659,14 +700,80 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     required String model,
     required String key,
   }) async {
-    llmPreset = preset;
+    final nextPreset = preset.trim();
+    final presetChanged = nextPreset != llmPreset;
+    final trimmedKey = key.trim();
+    llmPreset = nextPreset;
     llmBaseUrl = baseUrl.trim();
     llmModel = model.trim();
-    llmKey = key.trim();
-    await _put('llm_preset', preset);
+    if (nextPreset == chatgptPresetId) {
+      llmKey = '';
+    } else if (trimmedKey.isNotEmpty) {
+      _llmKeys[nextPreset] = trimmedKey;
+      llmKey = trimmedKey;
+      await _store.write('llm_key_$nextPreset', trimmedKey);
+    } else if (presetChanged) {
+      llmKey = _llmKeys[nextPreset] ?? '';
+    } else {
+      _llmKeys.remove(nextPreset);
+      llmKey = '';
+      await _store.delete('llm_key_$nextPreset');
+    }
+    await _put('llm_preset', llmPreset);
     await _put('llm_base_url', llmBaseUrl);
     await _put('llm_model', llmModel);
     await _put('llm_key', llmKey);
+  }
+
+  /// Clears stored credentials for one speech preset slot without affecting others.
+  Future<void> clearSpeechCredentials(String presetId) async {
+    final id = presetId.trim();
+    if (id == 'soniox') {
+      sonioxKey = '';
+      await _store.delete('soniox_api_key');
+    } else {
+      _speechKeys.remove(id);
+      await _store.delete('speech_key_$id');
+    }
+    if (speechPreset == id) {
+      speechKey = '';
+      if (id == 'custom') {
+        speechBaseUrl = '';
+        await _store.delete('speech_base_url');
+      }
+      if (speechPresetById(id).keyOptional) {
+        speechModel = '';
+        await _store.delete('speech_model');
+      }
+      await _store.delete('speech_key');
+    }
+    notifyListeners();
+  }
+
+  /// Clears stored credentials for one LLM preset slot without affecting others.
+  Future<void> clearLlmCredentials(String presetId) async {
+    final id = presetId.trim();
+    if (id == chatgptPresetId) {
+      chatGptTokens = null;
+      await _store.delete('chatgpt_oauth_tokens');
+      notifyListeners();
+      return;
+    }
+    _llmKeys.remove(id);
+    await _store.delete('llm_key_$id');
+    if (llmPreset == id) {
+      llmKey = '';
+      if (id == 'custom') {
+        llmBaseUrl = '';
+        await _store.delete('llm_base_url');
+      }
+      if (llmMetaFor(id).keyOptional) {
+        llmModel = '';
+        await _store.delete('llm_model');
+      }
+      await _store.delete('llm_key');
+    }
+    notifyListeners();
   }
 
   Future<void> setAppearance(ThemeMode v) {
@@ -936,6 +1043,80 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
     return _put('update_dismissed_version', updateDismissedVersion);
   }
 
+  Future<void> setDeveloperOptionsUnlocked(bool v) {
+    developerOptionsUnlocked = v;
+    return _put('developer_options_unlocked', '$v');
+  }
+
+  /// Speech providers actually configured by the user (saved key, valid custom
+  /// endpoint, or active key-optional preset). Never assumes Soniox or local.
+  List<SpeechPreset> get configuredSpeechPresets {
+    final out = <SpeechPreset>[];
+    for (final p in speechPresets) {
+      if (p.id == 'custom') {
+        if (speechPreset == 'custom' && speechBaseUrl.trim().isNotEmpty) {
+          out.add(p);
+        }
+        continue;
+      }
+      if (speechKeyFor(p.id).trim().isNotEmpty) {
+        out.add(p);
+        continue;
+      }
+      final sharedLlmId = p.sharedLlmPresetId;
+      if (shareSpeechLlmKey &&
+          sharedLlmId != null &&
+          llmKeyFor(sharedLlmId).trim().isNotEmpty) {
+        out.add(p);
+        continue;
+      }
+      if (p.id == speechPreset && p.keyOptional && speechModel.trim().isNotEmpty) {
+        out.add(p);
+      }
+    }
+    return out;
+  }
+
+  /// LLM providers actually configured by the user (ChatGPT OAuth sign-in,
+  /// saved API key across any preset, valid custom endpoint, or active key-optional preset).
+  List<LlmPreset> get configuredLlmPresets {
+    final out = <LlmPreset>[];
+    if (chatGptSignedIn) {
+      out.add((
+        id: chatgptPresetId,
+        label: 'ChatGPT 账号',
+        baseUrl: '',
+        model: chatGptModel,
+        detail: '使用 ChatGPT 订阅额度',
+        extra: const <String, Object?>{},
+      ));
+    }
+    for (final p in llmPresets) {
+      if (p.id == chatgptPresetId) continue;
+      final meta = llmMetaFor(p.id);
+      if (p.id == 'custom') {
+        if (llmPreset == 'custom' && llmBaseUrl.trim().isNotEmpty) out.add(p);
+      } else if (llmKeyFor(p.id).trim().isNotEmpty ||
+          (p.id == llmPreset && meta.keyOptional && llmModel.trim().isNotEmpty)) {
+        out.add(p);
+      }
+    }
+    return out;
+  }
+
+  /// Deduplicated count of configured providers across Speech and LLM
+  /// (merges vendors sharing credentials via [SpeechPreset.sharedLlmPresetId]).
+  int get configuredProviderCount {
+    final ids = <String>{};
+    for (final p in configuredSpeechPresets) {
+      ids.add(p.sharedLlmPresetId ?? p.id);
+    }
+    for (final p in configuredLlmPresets) {
+      ids.add(p.id);
+    }
+    return ids.length;
+  }
+
   Future<void> setUseOmnio(bool v) {
     useOmnio = v;
     return _put('use_omnio', '$v');
@@ -949,4 +1130,11 @@ class CallSettings extends ChangeNotifier implements MonitorSettings {
                 .firstOrNull
                 ?.extra ??
             const {};
+
+  @override
+  void dispose() {
+    _providerStore?.dispose();
+    _providerStore = null;
+    super.dispose();
+  }
 }

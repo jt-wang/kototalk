@@ -36,6 +36,12 @@ KotoTalk incorporates or links against the following open-source software:
 - License: MIT
 - Used for the pure-Dart Pi-style agent loop (`Agent`), `steer()` / `followUp()` queues, `CancelToken`, tool execution guardrails, and keyless `web_search` / `web_fetch` tools.
 
+## flutter_agent_memory
+
+- Source: https://github.com/IstiN/flutter_agent_memory (pinned `0.3.2`)
+- License: MIT
+- Used for the local persistent agent memory store (`KBMemoryStore`), capture-time fingerprint deduplication, deletion tombstones (`DELETIONS.md` / `deleted/`), and offline BM25 search.
+
 ## Third-Party Trademarks
 
 All product names, logos, and brands displayed in KotoTalk's provider and connector directories are the property of their respective owners. They are used solely to identify supported services and do not imply any affiliation, sponsorship, or endorsement. See **Settings → About → 开源许可与商标声明** inside the app for the complete 35-brand owner directory.

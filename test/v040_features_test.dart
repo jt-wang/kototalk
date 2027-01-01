@@ -335,6 +335,7 @@ void main() {
       'shizuku_api',
       'gtcrn',
       'flutter_agent_harness',
+      'flutter_agent_memory',
     ]));
   });
 
@@ -345,7 +346,7 @@ void main() {
         home: const OpenSourceLicensesPage(),
       ),
     );
-    expect(find.text('开源组件（6）'), findsOneWidget);
+    expect(find.text('开源组件（7）'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('license-row-voxt')));
     await tester.pumpAndSettle();

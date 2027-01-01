@@ -155,16 +155,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('语音识别'), findsOneWidget);
-    expect(find.text('AI 助手'), findsOneWidget);
+    expect(find.text('通用'), findsOneWidget);
     expect(find.text('收音场景'), findsOneWidget);
-    expect(find.text('双语翻译'), findsOneWidget);
-    expect(find.text('个人记忆'), findsOneWidget);
-    expect(find.text('外部连接'), findsOneWidget);
+    expect(find.text('语言和翻译'), findsOneWidget);
+    expect(find.text('悬浮字幕'), findsOneWidget);
     expect(find.text('锁屏实时查看'), findsOneWidget);
     expect(find.text('外观'), findsOneWidget);
-    expect(find.text('关于和更新'), findsOneWidget);
-    expect(find.text('高级'), findsOneWidget);
+    expect(find.text('模型'), findsOneWidget);
+    expect(find.text('提供方'), findsOneWidget);
+    expect(find.text('识别模型'), findsOneWidget);
+    expect(find.text('语言模型'), findsOneWidget);
 
     // No noisy flat developer rows on main Settings screen.
     expect(find.text('允许发送语音'), findsNothing);
@@ -172,11 +172,19 @@ void main() {
     expect(find.text('服务地址'), findsNothing);
     expect(find.text('锁屏卡片'), findsNothing);
 
-    // Open 关于和更新 subpage and verify website/contact/update entries.
+    final dataGroup = find.text('数据');
+    await tester.scrollUntilVisible(dataGroup, 200);
+    expect(dataGroup, findsOneWidget);
+    expect(find.text('个人记忆'), findsOneWidget);
+    expect(find.text('外部连接'), findsOneWidget);
+
+    // Open 检查更新 subpage and verify website/contact/update entries.
     final aboutRow = find.byKey(const ValueKey('settings-about-updates'));
     await tester.scrollUntilVisible(aboutRow, 200);
     await tester.ensureVisible(aboutRow);
     await tester.pumpAndSettle();
+    expect(find.text('关于'), findsOneWidget);
+    expect(find.text('开发者选项'), findsOneWidget);
     await tester.tap(aboutRow);
     await tester.pumpAndSettle();
     expect(find.text('检查更新'), findsOneWidget);

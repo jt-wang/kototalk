@@ -267,23 +267,24 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Top-level Voxt iOS cards visible, developer jargon hidden.
-    expect(find.text('核心'), findsOneWidget);
-    expect(find.text('辅助'), findsOneWidget);
-    expect(find.text('应用'), findsOneWidget);
+    // Top-level Voxt iOS 4-section layout visible, developer items tucked under 开发者选项.
+    expect(find.text('通用'), findsOneWidget);
+    expect(find.text('模型'), findsOneWidget);
+    expect(find.text('数据'), findsOneWidget);
     expect(find.text('作为 iPhone 网关运行'), findsNothing);
     expect(find.textContaining('通话网关'), findsNothing);
     expect(find.textContaining('免 Root 只读探针'), findsNothing);
 
-    // Scroll to AdvancedExperimentsPage entry and verify relay/probe live there.
-    final adv = find.byKey(const ValueKey('settings-advanced-experiments'));
-    await tester.scrollUntilVisible(adv, 400);
-    await tester.ensureVisible(adv);
+    // 开发者选项 is directly accessible without 7-tap unlock.
+    final dev = find.byKey(const ValueKey('settings-developer-options'));
+    await tester.scrollUntilVisible(dev, 400);
+    await tester.ensureVisible(dev);
     await tester.pumpAndSettle();
-    await tester.tap(adv);
+    expect(find.text('关于'), findsOneWidget);
+    await tester.tap(dev);
     await tester.pumpAndSettle();
 
-    expect(find.text('高级与实验'), findsOneWidget);
+    expect(find.text('开发者选项'), findsOneWidget);
     expect(find.text('作为 iPhone 网关运行'), findsOneWidget);
   });
 }

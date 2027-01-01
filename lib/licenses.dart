@@ -128,6 +128,16 @@ final bundledOpenSourceLicenses = <OpenSourceLicense>[
         'Pure-Dart agent loop, steering/follow-up queues, and live web verification tools',
     licenseText: _mitText('Copyright (c) IstiN'),
   ),
+  OpenSourceLicense(
+    id: 'flutter_agent_memory',
+    name: 'flutter_agent_memory',
+    author: 'IstiN (pinned 0.3.2)',
+    url: 'https://github.com/IstiN/flutter_agent_memory',
+    licenseName: 'MIT',
+    summary:
+        'Local persistent agent memory store with capture deduplication, deletion tombstones, and offline BM25 search',
+    licenseText: _mitText('Copyright (c) IstiN'),
+  ),
 ];
 
 /// Complete directory of third-party brands and trademark owners referenced in

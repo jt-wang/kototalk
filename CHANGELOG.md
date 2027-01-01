@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.6.2
+
+Migrate memory to `flutter_agent_memory` with auto-save nudges, replace Ask AI tabs and static prompts with a unified bottom dock and dynamic suggestions, and reorganize Settings around Voxt iOS.
+
+<!-- lang:zh -->
+## 中文
+
+将个人记忆迁至 `flutter_agent_memory` 并加入自动保存轻提醒；记录页改为底部常驻提问栏与内容动态推荐问题；设置和模型选择对齐 Voxt iOS。
+
+- **个人记忆升级与自动保存提醒**：接入 `flutter_agent_memory`（自动去重、删除墓碑防复活、离线检索与旧数据无损迁移），并接通通话中、纪要复盘和问 AI 三路自动读写；自动记住新内容时显示轻提醒条，支持随时修改、撤销或关闭。
+- **记录页统一提问栏**：去掉顶栏重复的「问 AI」标签页与操作条按钮，改为底部常驻提问输入框与可继续的对话胶囊；推荐问题改为按本次内容动态生成，不再写死固定文案。
+- **设置对齐 Voxt iOS**：重组为「通用、模型、数据、关于」四组清晰结构，新增中立的「提供方」管理页与按已配置账号分组的模型选择器（不预设 Soniox 或本地离线模型），「开发者选项」直接放在「关于」中。
+- **统一提供方状态源**：引入单向数据流的 `ProviderModelStore`（对齐 Voxt iOS），支持多个语言模型提供方并存并在切换时保留各自 API Key；移除账号或退出 ChatGPT 登录会一次性清理关联凭证并自动回退当前模型。
+
+<!-- lang:en -->
+## English
+
+Migrate persistent memory to `flutter_agent_memory` with subtle auto-save nudges, unify Record Ask AI into a bottom dock with dynamic suggestions, and align Settings with Voxt iOS.
+
+- **Upgraded memory with auto-save nudges**: Moves storage onto `flutter_agent_memory` with fingerprint deduplication, deletion tombstones so forgotten items stay forgotten, offline English/CJK search, and lossless legacy migration. Live calls, post-call reflection, and Ask AI share memory automatically and show a non-blocking nudge with Edit, Undo, and Dismiss.
+- **Unified Record Ask AI dock**: Removes the duplicate top Ask AI tab and action button in favor of a persistent bottom composer and active-thread pill. Starter prompts are now generated from the recording's own content instead of static strings.
+- **Voxt iOS-aligned Settings**: Reorganizes Settings into four clean groups (General, Models, Data, About) with a neutral Providers Hub and configured-only model picker sheets that make no assumptions about Soniox or local offline models. Developer options are directly accessible under About.
+- **Unified ProviderModelStore**: Adds a unidirectional single source of truth for provider accounts and active models (matching Voxt iOS). Multiple language model providers now coexist with per-provider API keys preserved across switches, and removing an account or signing out of ChatGPT clears linked credentials atomically while reconciling the active model.
+
 ## v0.6.1
 
 Fix ChatGPT OAuth model list, enable Soniox speaker diarization, auto-hide and drag floating captions, and switch live transcripts to continuous speaker-grouped flow.

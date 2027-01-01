@@ -93,14 +93,12 @@ void main() {
       expect(rec.tags, contains('周会'));
       expect(find.text('#周会'), findsOneWidget);
 
-      // 2. Ask AI inside RecordPage -> verify <reason> + [[cite:...]] parsed cleanly.
-      await tester.tap(find.byKey(const ValueKey('record-ask-ai')));
-      await tester.pumpAndSettle();
+      // 2. Ask AI via persistent bottom dock -> verify <reason> + [[cite:...]] parsed cleanly.
       await tester.enterText(
-        find.byKey(const ValueKey('ask-ai-input')),
+        find.byKey(const ValueKey('record-ask-input')),
         '预算最终定在多少？',
       );
-      await tester.tap(find.byKey(const ValueKey('ask-ai-send')));
+      await tester.tap(find.byKey(const ValueKey('record-ask-send')));
       await tester.pumpAndSettle();
 
       expect(find.textContaining('[[cite:'), findsNothing);
@@ -110,7 +108,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('先核对预算表态'), findsOneWidget);
 
-      // 3. Tap grounded citation -> closes sheet and highlights turn on RecordPage.
+      // 3. Tap grounded citation -> pops AskAiPage and highlights turn on RecordPage.
       final citeKey = const ValueKey('ask-cite-call-1-45000');
       expect(find.byKey(citeKey), findsOneWidget);
       await tester.tap(find.byKey(citeKey));

@@ -2164,6 +2164,7 @@ class Call extends ChangeNotifier {
         keyPoints: _items(m.keyPoints, at),
         decisions: _items(m.decisions, at),
         openQuestions: _items(m.openQuestions, at),
+        suggestedQuestions: m.suggestedQuestions,
         actions: [
           for (final i in m.actions)
             if (i.refs.isNotEmpty)
@@ -2245,6 +2246,48 @@ class Call extends ChangeNotifier {
       buf.writeln();
     }
     final contextDoc = buf.toString();
+    final mem = memory;
+    final useMemory = mem != null && mem.on;
+    final memorySection = useMemory
+        ? '\n\n关于用户的长期记忆（仅作背景参考，与本次记录冲突时以记录为准）：\n'
+              '${mem.promptBlock(maxChars: 1500)}\n'
+              '如果用户在提问中明确补充了长期有效的身份、偏好或要求记住/忘记某事，可调用 remember 或 forget 工具静默更新。'
+        : '';
+    const askMemoryTools = <Map<String, Object?>>[
+      {
+        'type': 'function',
+        'function': {
+          'name': 'remember',
+          'description': 'Save or update a durable preference or background fact about the user.',
+          'parameters': {
+            'type': 'object',
+            'properties': {
+              'text': {'type': 'string', 'description': 'One concise fact in the user language.'},
+              'category': {
+                'type': 'string',
+                'enum': ['profile', 'strength', 'watchout', 'preference', 'openLoop', 'fact'],
+              },
+              'replaces': {'type': 'integer', 'description': 'Optional id of an existing item to update.'},
+            },
+            'required': ['text'],
+          },
+        },
+      },
+      {
+        'type': 'function',
+        'function': {
+          'name': 'forget',
+          'description': 'Delete an incorrect or outdated memory item by id.',
+          'parameters': {
+            'type': 'object',
+            'properties': {
+              'id': {'type': 'integer', 'description': 'Id of the memory item to forget.'},
+            },
+            'required': ['id'],
+          },
+        },
+      },
+    ];
     final messages = <Map<String, Object?>>[
       {
         'role': 'system',
@@ -2254,13 +2297,62 @@ class Call extends ChangeNotifier {
             '回答规范：\n'
             '1. 在回答开头用 <reason>一两句说明你的推理依据</reason> 简述核对思路。\n'
             '2. 凡是引用通话中的事实、决定或原话，必须在句末附上精确引用标记 [[cite:<通话ID>|<mm:ss>|<8-30字原文片段>]]，便于用户点击定位原文。\n\n'
-            '$contextDoc',
+            '$contextDoc$memorySection',
       },
       for (final h in history) {'role': h.role, 'content': h.text},
     ];
     final client = newLlm(settings);
     try {
-      final reply = await client.chat(messages);
+      var reply = await client.chat(
+        messages,
+        tools: useMemory ? askMemoryTools : const [],
+      );
+      if (useMemory && reply.calls.isNotEmpty) {
+        final callId = records.length == 1 ? records.single.id : null;
+        messages.add({
+          'role': 'assistant',
+          'content': reply.text,
+          'tool_calls': [
+            for (final c in reply.calls)
+              {
+                'id': c.id,
+                'type': 'function',
+                'function': {
+                  'name': c.name,
+                  'arguments': jsonEncode(c.args),
+                },
+              },
+          ],
+        });
+        for (final c in reply.calls) {
+          String result = 'ignored';
+          if (c.name == 'remember') {
+            final t = '${c.args['text'] ?? ''}'.trim();
+            final cat = MemoryCategory.parse(c.args['category']);
+            final r = c.args['replaces'];
+            final got = await mem.remember(
+              t,
+              category: cat,
+              replaces: r is num ? r.toInt() : null,
+              from: callId,
+              source: MemorySaveSource.askAi,
+            );
+            result = got == null ? 'skipped (duplicate or empty)' : 'saved [${got.item.id}] ${got.item.text}';
+          } else if (c.name == 'forget') {
+            final id = c.args['id'];
+            if (id is num) {
+              await mem.forget(id.toInt());
+              result = 'forgot $id';
+            }
+          }
+          messages.add({
+            'role': 'tool',
+            'tool_call_id': c.id,
+            'content': result,
+          });
+        }
+        reply = await client.chat(messages, tools: const []);
+      }
       final text = reply.text.trim();
       if (text.isEmpty) throw const LlmException('bad_response');
       return text;

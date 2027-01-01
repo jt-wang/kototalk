@@ -28,6 +28,7 @@ import 'package:koto_voice/koto_voice.dart'
         selfMonitorRows;
 
 import 'agent.dart';
+import 'ask_ai_suggestions.dart';
 import 'ask_ai_ui.dart';
 import 'brand_icon.dart';
 import 'call.dart';
@@ -43,6 +44,7 @@ import 'mcp_ui.dart';
 import 'memory.dart';
 import 'native.dart';
 import 'onboarding.dart';
+import 'provider_store.dart';
 import 'record.dart';
 import 'settings.dart';
 import 'speech_providers.dart';
@@ -2456,6 +2458,7 @@ class SettingsPage extends StatelessWidget {
     final content = ListenableBuilder(
       listenable: Listenable.merge([
         settings,
+        settings.providerStore,
         memory,
         monitor,
         gatewayServer,
@@ -2472,18 +2475,10 @@ class SettingsPage extends StatelessWidget {
 
   Widget _body(BuildContext context) {
     final s = settings, m = memory;
-    final preset = llmPresets.where((p) => p.id == s.llmPreset).firstOrNull;
-    final speechPreset = speechPresetById(s.speechPreset);
-    final speechValue = s.speechReady
-        ? speechPreset.label
-        : (s.effectiveSpeechKey.isEmpty && !speechPreset.keyOptional
-              ? '未配置'
-              : speechPreset.label);
-    final aiValue = s.usingChatGpt
-        ? (s.chatGptSignedIn ? 'ChatGPT' : '未登录')
-        : (s.llmKey.isEmpty && !llmMetaFor(s.llmPreset).keyOptional
-              ? '未配置'
-              : (preset?.label ?? '自定义'));
+    final snap = s.providerStore.snapshot;
+    final providerCount = snap.providerCount;
+    final speechValue = snap.activeSpeechLabel;
+    final aiValue = snap.activeLanguageLabel;
     final captureValue = switch (s.captureMode) {
       CaptureMode.mic => '开会和面对面',
       CaptureMode.playback => '手机播放的声音',
@@ -2491,45 +2486,15 @@ class SettingsPage extends StatelessWidget {
       CaptureMode.shizuku => '耳机通话',
     };
     final lockOn = s.lockScreenShowContent || s.lockScreenCompanion;
-    final aboutValue = updater?.available != null
-        ? '有新版本'
-        : 'v$appSemver';
+    final updateValue = updater?.available != null ? '有新版本' : '已是最新';
 
     return ListView(
       padding: _page,
       children: [
         const SizedBox(height: UiSpace.xs),
         _VoxtSectionCard(
-          title: '核心',
+          title: '通用',
           children: [
-            Cell(
-              key: const ValueKey('settings-speech-provider'),
-              title: '语音识别',
-              value: speechValue,
-              chevron: true,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => SpeechSettingsPage(settings: s),
-                ),
-              ),
-            ),
-            Cell(
-              key: const ValueKey('settings-llm-provider'),
-              title: 'AI 助手',
-              value: aiValue,
-              chevron: true,
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(
-                  builder: (_) => AiSettingsPage(
-                    settings: s,
-                    phone: phone,
-                    oauthClient: oauthClient,
-                  ),
-                ),
-              ),
-            ),
             Cell(
               key: const ValueKey('settings-capture-mode'),
               title: '收音场景',
@@ -2566,16 +2531,10 @@ class SettingsPage extends StatelessWidget {
                 if (v != null) await s.setCaptureMode(v);
               },
             ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        _VoxtSectionCard(
-          title: '辅助',
-          children: [
             Cell(
               key: const ValueKey('settings-translation'),
-              title: '双语翻译',
-              value: '目标：${languageName(s.myLanguage)}',
+              title: '语言和翻译',
+              value: languageName(s.myLanguage),
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -2589,6 +2548,138 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
             ),
+            Cell(
+              key: const ValueKey('settings-caption-bar'),
+              title: '悬浮字幕',
+              value: s.showCaptions ? '已开启' : '已关闭',
+              chevron: true,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => CaptionBarSettingsPage(
+                    settings: s,
+                    phone: phone,
+                    inCall: inCall,
+                  ),
+                ),
+              ),
+            ),
+            Cell(
+              key: const ValueKey('settings-lock-screen-view'),
+              title: '锁屏实时查看',
+              switchValue: lockOn,
+              onSwitch: (v) async {
+                await s.setLockScreenViewEnabled(v);
+                await phone.setLockScreenView(v);
+              },
+            ),
+            Cell(
+              title: '外观',
+              value: _appearances[s.appearance],
+              chevron: true,
+              onTap: () async {
+                final v = await pickOption<ThemeMode>(
+                  context,
+                  title: '外观',
+                  choices: [
+                    for (final MapEntry(:key, :value) in _appearances.entries)
+                      Choice(key, value),
+                  ],
+                  selected: s.appearance,
+                );
+                if (v != null) await s.setAppearance(v);
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _VoxtSectionCard(
+          title: '模型',
+          children: [
+            Cell(
+              key: const ValueKey('settings-providers'),
+              title: '提供方',
+              value: providerCount == 0 ? '未配置' : '$providerCount 个已配置',
+              chevron: true,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => ProvidersHubPage(
+                    settings: s,
+                    phone: phone,
+                    oauthClient: oauthClient,
+                  ),
+                ),
+              ),
+            ),
+            Cell(
+              key: const ValueKey('settings-speech-provider'),
+              title: '识别模型',
+              value: speechValue,
+              chevron: true,
+              onTap: () => unawaited(
+                snap.configuredSpeechIds.isEmpty
+                    ? Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => SpeechSettingsPage(settings: s),
+                        ),
+                      )
+                    : showActiveSpeechPickerSheet(
+                        context,
+                        settings: s,
+                        onManageProviders: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => ProvidersHubPage(
+                              settings: s,
+                              phone: phone,
+                              oauthClient: oauthClient,
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+            Cell(
+              key: const ValueKey('settings-llm-provider'),
+              title: '语言模型',
+              value: aiValue,
+              chevron: true,
+              onTap: () => unawaited(
+                snap.configuredLlmIds.isEmpty
+                    ? Navigator.push(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => AiSettingsPage(
+                            settings: s,
+                            phone: phone,
+                            oauthClient: oauthClient,
+                          ),
+                        ),
+                      )
+                    : showActiveLanguagePickerSheet(
+                        context,
+                        settings: s,
+                        onManageProviders: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => ProvidersHubPage(
+                              settings: s,
+                              phone: phone,
+                              oauthClient: oauthClient,
+                            ),
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _VoxtSectionCard(
+          title: '数据',
+          children: [
             if (m != null)
               Cell(
                 key: const ValueKey('settings-memory'),
@@ -2628,42 +2719,16 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
             ),
-            Cell(
-              key: const ValueKey('settings-lock-screen-view'),
-              title: '锁屏实时查看',
-              switchValue: lockOn,
-              onSwitch: (v) async {
-                await s.setLockScreenViewEnabled(v);
-                await phone.setLockScreenView(v);
-              },
-            ),
           ],
         ),
         const SizedBox(height: 12),
         _VoxtSectionCard(
-          title: '应用',
+          title: '关于',
           children: [
             Cell(
-              title: '外观',
-              value: _appearances[s.appearance],
-              chevron: true,
-              onTap: () async {
-                final v = await pickOption<ThemeMode>(
-                  context,
-                  title: '外观',
-                  choices: [
-                    for (final MapEntry(:key, :value) in _appearances.entries)
-                      Choice(key, value),
-                  ],
-                  selected: s.appearance,
-                );
-                if (v != null) await s.setAppearance(v);
-              },
-            ),
-            Cell(
               key: const ValueKey('settings-about-updates'),
-              title: '关于和更新',
-              value: aboutValue,
+              title: '检查更新',
+              value: updateValue,
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -2678,9 +2743,30 @@ class SettingsPage extends StatelessWidget {
               ),
             ),
             Cell(
-              key: const ValueKey('settings-advanced-experiments'),
-              title: '高级',
-              value: '接力、日志',
+              key: const ValueKey('settings-diagnostics'),
+              title: '诊断日志',
+              chevron: true,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => DiagnosticsPage(settings: s, phone: phone),
+                ),
+              ),
+            ),
+            Cell(
+              key: const ValueKey('settings-licenses'),
+              title: '开源许可',
+              chevron: true,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const OpenSourceLicensesPage(),
+                ),
+              ),
+            ),
+            Cell(
+              key: const ValueKey('settings-developer-options'),
+              title: '开发者选项',
               chevron: true,
               onTap: () => Navigator.push(
                 context,
@@ -2696,11 +2782,596 @@ class SettingsPage extends StatelessWidget {
                 ),
               ),
             ),
+            Cell(
+              key: const ValueKey('settings-version'),
+              title: '版本',
+              value: 'v$appSemver',
+              onTap: () async {
+                await phone.copy('KotoTalk v$appSemver ($appGitCommit)');
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('已复制版本号')),
+                  );
+                }
+              },
+            ),
           ],
         ),
       ],
     );
   }
+}
+
+/// Dedicated floating caption bar settings subpage (`Settings -> 悬浮字幕`).
+class CaptionBarSettingsPage extends StatelessWidget {
+  const CaptionBarSettingsPage({
+    super.key,
+    required this.settings,
+    required this.phone,
+    this.inCall = false,
+  });
+
+  final CallSettings settings;
+  final Phone phone;
+  final bool inCall;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('悬浮字幕')),
+      body: ListenableBuilder(
+        listenable: settings,
+        builder: (context, _) => ListView(
+          padding: _page,
+          children: [
+            const SizedBox(height: UiSpace.xs),
+            Group(
+              children: [
+                Cell(
+                  title: '显示悬浮字幕',
+                  switchValue: settings.showCaptions,
+                  onSwitch: settings.setShowCaptions,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _BarGroup(settings: settings, phone: phone, inCall: inCall),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Voxt iOS-aligned neutral peer hub listing ONLY configured provider accounts.
+class ProvidersHubPage extends StatefulWidget {
+  const ProvidersHubPage({
+    super.key,
+    required this.settings,
+    required this.phone,
+    this.oauthClient,
+  });
+
+  final CallSettings settings;
+  final Phone phone;
+  final ChatGptOAuthClient? oauthClient;
+
+  @override
+  State<ProvidersHubPage> createState() => _ProvidersHubPageState();
+}
+
+class _ProvidersHubPageState extends State<ProvidersHubPage> {
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addProvider() async {
+    final choice = await pickOption<String>(
+      context,
+      title: '添加提供方账号',
+      choices: const [
+        Choice('chatgpt', '登录 ChatGPT 账号', detail: '用于总结、实时提问和跟进'),
+        Choice('speech', '添加语音识别提供方', detail: '选择云端或自定义识别地址'),
+        Choice('llm', '添加语言模型提供方', detail: '配置 API Key 或自定义接口'),
+      ],
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'chatgpt') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => AiSettingsPage(
+            settings: widget.settings,
+            phone: widget.phone,
+            oauthClient: widget.oauthClient,
+          ),
+        ),
+      );
+    } else if (choice == 'speech') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => SpeechSettingsPage(settings: widget.settings),
+        ),
+      );
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => AiSettingsPage(
+            settings: widget.settings,
+            phone: widget.phone,
+            oauthClient: widget.oauthClient,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _removeProvider(ProviderAccountEntry entry) async {
+    final ok = await confirmAction(
+      context,
+      title: '移除 ${entry.title}？',
+      body: entry.isShared
+          ? '会清除该提供方的语音识别和语言模型凭证。'
+          : '会清除该提供方在本机保存的凭证。',
+      action: '移除',
+      destructive: true,
+    );
+    if (!ok) return;
+    await widget.settings.providerStore.dispatch(
+      RemoveProviderAccountAction(
+        accountId: entry.id,
+        speechPresetId: entry.speechPresetId,
+        llmPresetId: entry.llmPresetId,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Scaffold(
+      appBar: AppBar(title: const Text('提供方')),
+      body: ListenableBuilder(
+        listenable: widget.settings.providerStore,
+        builder: (context, _) {
+          final s = widget.settings;
+          final snap = s.providerStore.snapshot;
+          final query = _searchCtrl.text.trim().toLowerCase();
+          final entries = snap.accounts;
+
+          final filtered = query.isEmpty
+              ? entries
+              : [
+                  for (final e in entries)
+                    if (e.title.toLowerCase().contains(query) ||
+                        e.subtitle.toLowerCase().contains(query) ||
+                        e.id.toLowerCase().contains(query))
+                      e,
+                ];
+
+          return ListView(
+            padding: _page,
+            children: [
+              const SizedBox(height: UiSpace.xs),
+              TextField(
+                key: const ValueKey('providers-search'),
+                controller: _searchCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: '搜索已添加的账号…',
+                  prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.muted),
+                  filled: true,
+                  fillColor: c.surfaceSubtle,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (filtered.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 8),
+                  child: Text(
+                    query.isEmpty ? '还没有配置提供方' : '没有匹配的账号',
+                    textAlign: TextAlign.center,
+                    style: _text(context, UiType.body, muted: true),
+                  ),
+                )
+              else
+                _VoxtSectionCard(
+                  title: '已配置（${filtered.length}）',
+                  children: [
+                    for (final e in filtered)
+                      Cell(
+                        key: ValueKey('provider-row-${e.id}'),
+                        leading: BrandIcon(
+                          id: e.iconId,
+                          fallbackGlyph: e.title,
+                          size: 28,
+                          radius: 7,
+                        ),
+                        title: e.title,
+                        detail: e.subtitle,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              e.countLabel,
+                              style: TextStyle(
+                                fontSize: UiType.small,
+                                color: c.muted,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            IconButton(
+                              key: ValueKey('provider-remove-${e.id}'),
+                              tooltip: '移除',
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: c.muted,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              onPressed: () => unawaited(_removeProvider(e)),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 17,
+                              color: c.faint,
+                            ),
+                          ],
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => e.speechPresetId != null
+                                ? SpeechSettingsPage(settings: s)
+                                : AiSettingsPage(
+                                    settings: s,
+                                    phone: widget.phone,
+                                    oauthClient: widget.oauthClient,
+                                  ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 16),
+              Button(
+                '+ 添加提供方账号',
+                key: const ValueKey('providers-add-btn'),
+                accent: true,
+                expand: true,
+                onPressed: () => unawaited(_addProvider()),
+              ),
+              const GroupFooter('未添加的渠道不会出现在模型选择器里；保存一次 API Key 可同时用于语音识别和语言模型。'),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Bottom sheet listing ONLY configured speech providers and models.
+Future<void> showActiveSpeechPickerSheet(
+  BuildContext context, {
+  required CallSettings settings,
+  required VoidCallback onManageProviders,
+}) async {
+  final searchCtrl = TextEditingController();
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) => ListenableBuilder(
+      listenable: settings.providerStore,
+      builder: (ctx, _) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final c = ctx.colors;
+          final snap = settings.providerStore.snapshot;
+          final query = searchCtrl.text.trim().toLowerCase();
+          final providers = [
+            for (final id in snap.configuredSpeechIds) speechPresetById(id),
+          ];
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              UiSpace.page,
+              UiSpace.m,
+              UiSpace.page,
+              MediaQuery.viewInsetsOf(ctx).bottom + UiSpace.l,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '选择识别模型',
+                        style: TextStyle(
+                          fontSize: UiType.item,
+                          fontWeight: FontWeight.w700,
+                          color: c.text,
+                        ),
+                      ),
+                    ),
+                    Link(
+                      '管理提供方',
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        onManageProviders();
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: UiSpace.s),
+                TextField(
+                  controller: searchCtrl,
+                  onChanged: (_) => setSheetState(() {}),
+                  decoration: InputDecoration(
+                    hintText: '搜索模型…',
+                    prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.muted),
+                    filled: true,
+                    fillColor: c.surfaceSubtle,
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: UiSpace.m),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 380),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final p in providers) ...[
+                        Builder(
+                          builder: (_) {
+                            final models = (p.models.isEmpty && p.defaultModel.isNotEmpty)
+                                ? [p.defaultModel]
+                                : p.models;
+                            final filtered = query.isEmpty
+                                ? models
+                                : [
+                                    for (final m in models)
+                                      if (m.toLowerCase().contains(query) ||
+                                          p.label.toLowerCase().contains(query))
+                                        m,
+                                  ];
+                            if (filtered.isEmpty) return const SizedBox.shrink();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                GroupLabel('${p.label}（${filtered.length}）'),
+                                Group(
+                                  children: [
+                                    for (final modelId in filtered)
+                                      Cell(
+                                        leading: BrandIcon(
+                                          id: p.id,
+                                          fallbackGlyph: p.label,
+                                          size: 22,
+                                          radius: 5,
+                                        ),
+                                        title: modelId,
+                                        trailing: snap.activeSpeechPresetId == p.id &&
+                                                snap.activeSpeechModel == modelId
+                                            ? Icon(Icons.check_rounded, size: 18, color: c.text)
+                                            : null,
+                                        onTap: () async {
+                                          await settings.providerStore.dispatch(
+                                            SelectSpeechModelAction(
+                                              presetId: p.id,
+                                              baseUrl: p.httpEndpoint,
+                                              modelId: modelId,
+                                            ),
+                                          );
+                                          if (ctx.mounted) Navigator.pop(ctx);
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        },
+      ),
+    ),
+  );
+  searchCtrl.dispose();
+}
+
+/// Bottom sheet listing ONLY configured language model providers and models.
+Future<void> showActiveLanguagePickerSheet(
+  BuildContext context, {
+  required CallSettings settings,
+  required VoidCallback onManageProviders,
+}) async {
+  final searchCtrl = TextEditingController();
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (ctx) => ListenableBuilder(
+      listenable: settings.providerStore,
+      builder: (ctx, _) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final c = ctx.colors;
+          final snap = settings.providerStore.snapshot;
+          final query = searchCtrl.text.trim().toLowerCase();
+          final providers = <LlmPreset>[
+            for (final id in snap.configuredLlmIds)
+              if (id == chatgptPresetId)
+                (
+                  id: chatgptPresetId,
+                  label: 'ChatGPT 账号',
+                  baseUrl: '',
+                  model: snap.activeLlmModel,
+                  detail: '使用 ChatGPT 订阅额度',
+                  extra: const <String, Object?>{},
+                )
+              else
+                ?llmPresetById(id),
+          ];
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              UiSpace.page,
+              UiSpace.m,
+              UiSpace.page,
+              MediaQuery.viewInsetsOf(ctx).bottom + UiSpace.l,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '选择语言模型',
+                        style: TextStyle(
+                          fontSize: UiType.item,
+                          fontWeight: FontWeight.w700,
+                          color: c.text,
+                        ),
+                      ),
+                    ),
+                    Link(
+                      '管理提供方',
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        onManageProviders();
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: UiSpace.s),
+                TextField(
+                  controller: searchCtrl,
+                  onChanged: (_) => setSheetState(() {}),
+                  decoration: InputDecoration(
+                    hintText: '搜索模型…',
+                    prefixIcon: Icon(Icons.search_rounded, size: 18, color: c.muted),
+                    filled: true,
+                    fillColor: c.surfaceSubtle,
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: UiSpace.m),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 380),
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final p in providers) ...[
+                        Builder(
+                          builder: (_) {
+                            final models = p.id == chatgptPresetId
+                                ? [for (final cm in chatGptModels) cm.id]
+                                : (llmMetaFor(p.id).models.isEmpty
+                                      ? [settings.llmModel.isEmpty ? p.model : settings.llmModel]
+                                      : llmMetaFor(p.id).models);
+                            final filtered = query.isEmpty
+                                ? models
+                                : [
+                                    for (final m in models)
+                                      if (m.toLowerCase().contains(query) ||
+                                          p.label.toLowerCase().contains(query))
+                                        m,
+                                  ];
+                            if (filtered.isEmpty) return const SizedBox.shrink();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                GroupLabel('${p.label}（${filtered.length}）'),
+                                Group(
+                                  children: [
+                                    for (final modelId in filtered)
+                                      Cell(
+                                        leading: BrandIcon(
+                                          id: p.id,
+                                          fallbackGlyph: p.label,
+                                          size: 22,
+                                          radius: 5,
+                                        ),
+                                        title: modelId,
+                                        trailing: (p.id == chatgptPresetId
+                                                ? snap.usingChatGpt &&
+                                                      snap.activeLlmModel == modelId
+                                                : !snap.usingChatGpt &&
+                                                      snap.activeLlmPresetId == p.id &&
+                                                      snap.activeLlmModel == modelId)
+                                            ? Icon(Icons.check_rounded, size: 18, color: c.text)
+                                            : null,
+                                        onTap: () async {
+                                          await settings.providerStore.dispatch(
+                                            SelectLanguageModelAction(
+                                              presetId: p.id,
+                                              baseUrl: p.baseUrl.isEmpty
+                                                  ? null
+                                                  : p.baseUrl,
+                                              modelId: modelId,
+                                            ),
+                                          );
+                                          if (ctx.mounted) Navigator.pop(ctx);
+                                        },
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        },
+      ),
+    ),
+  );
+  searchCtrl.dispose();
 }
 
 /// Dedicated voice recognition provider subpage: saving a non-empty key
@@ -2733,10 +3404,9 @@ class _SpeechSettingsPageState extends State<SpeechSettingsPage> {
     final s = widget.settings;
     final p = speechPresetById(s.speechPreset);
     final v = _keyCtrl.text.trim();
-    await s.setSpeechProvider(preset: p.id, key: v);
-    if (v.isNotEmpty || p.keyOptional) {
-      await s.setConsent(true);
-    }
+    await s.providerStore.dispatch(
+      SaveSpeechProviderAction(presetId: p.id, key: v),
+    );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已保存')),
@@ -2801,10 +3471,13 @@ class _SpeechSettingsPageState extends State<SpeechSettingsPage> {
                       );
                       if (v == null) return;
                       final next = speechPresetById(v);
-                      await s.setSpeechProvider(
-                        preset: next.id,
-                        baseUrl: next.httpEndpoint,
-                        model: next.defaultModel,
+                      await s.providerStore.dispatch(
+                        SaveSpeechProviderAction(
+                          presetId: next.id,
+                          baseUrl: next.httpEndpoint,
+                          model: next.defaultModel,
+                          grantConsentIfReady: false,
+                        ),
                       );
                       if (mounted) {
                         _keyCtrl.text = s.effectiveSpeechKey;
@@ -2928,7 +3601,13 @@ class _SpeechSettingsPageState extends State<SpeechSettingsPage> {
                           hint: 'https://.../v1/audio/transcriptions',
                         );
                         if (v != null) {
-                          await s.setSpeechProvider(preset: p.id, baseUrl: v);
+                          await s.providerStore.dispatch(
+                            SaveSpeechProviderAction(
+                              presetId: p.id,
+                              baseUrl: v,
+                              grantConsentIfReady: false,
+                            ),
+                          );
                         }
                       },
                     ),
@@ -2951,7 +3630,13 @@ class _SpeechSettingsPageState extends State<SpeechSettingsPage> {
                               : p.defaultModel,
                         );
                         if (v != null) {
-                          await s.setSpeechProvider(preset: p.id, model: v);
+                          await s.providerStore.dispatch(
+                            SaveSpeechProviderAction(
+                              presetId: p.id,
+                              model: v,
+                              grantConsentIfReady: false,
+                            ),
+                          );
                         }
                       },
                     ),
@@ -2985,7 +3670,7 @@ class AiSettingsPage extends StatefulWidget {
 
 class _AiSettingsPageState extends State<AiSettingsPage> {
   late final TextEditingController _keyCtrl = TextEditingController(
-    text: widget.settings.llmKey,
+    text: widget.settings.llmKeyFor(widget.settings.llmPreset),
   );
   bool _obscure = true;
 
@@ -2998,15 +3683,14 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   Future<void> _saveKey() async {
     final s = widget.settings;
     final v = _keyCtrl.text.trim();
-    await s.setLlm(
-      preset: s.llmPreset,
-      baseUrl: s.llmBaseUrl,
-      model: s.llmModel,
-      key: v,
+    await s.providerStore.dispatch(
+      SaveLanguageProviderAction(
+        presetId: s.llmPreset,
+        baseUrl: s.llmBaseUrl,
+        model: s.llmModel,
+        key: v,
+      ),
     );
-    if (v.isNotEmpty || llmMetaFor(s.llmPreset).keyOptional) {
-      await s.setLlmConsent(true);
-    }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('已保存')),
@@ -3075,21 +3759,27 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                           ? null
                           : llmPresets.where((p) => p.id == v).firstOrNull;
                       if (next != null) {
-                        await s.setLlm(
-                          preset: next.id,
-                          baseUrl: next.baseUrl,
-                          model: next.model,
-                          key: '',
+                        await s.providerStore.dispatch(
+                          SaveLanguageProviderAction(
+                            presetId: next.id,
+                            baseUrl: next.baseUrl,
+                            model: next.model,
+                            key: s.llmKeyFor(next.id),
+                            grantConsentIfReady: false,
+                          ),
                         );
                       } else {
-                        await s.setLlm(
-                          preset: 'custom',
-                          baseUrl: s.llmBaseUrl,
-                          model: s.llmModel,
-                          key: s.llmKey,
+                        await s.providerStore.dispatch(
+                          SaveLanguageProviderAction(
+                            presetId: 'custom',
+                            baseUrl: s.llmBaseUrl,
+                            model: s.llmModel,
+                            key: s.llmKeyFor('custom'),
+                            grantConsentIfReady: false,
+                          ),
                         );
                       }
-                      if (mounted) _keyCtrl.text = s.llmKey;
+                      if (mounted) _keyCtrl.text = s.llmKeyFor(s.llmPreset);
                     },
                   ),
                   if (s.usingChatGpt) ...[
@@ -3107,7 +3797,11 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                             action: '退出登录',
                             destructive: true,
                           );
-                          if (logout) await s.setChatGptTokens(null);
+                          if (logout) {
+                            await s.providerStore.dispatch(
+                              const SetChatGptTokensAction(null),
+                            );
+                          }
                         } else {
                           final ok = await showChatGptLoginSheet(
                             context,
@@ -3151,11 +3845,14 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                             hint: 'https://api.example.com/v1',
                           );
                           if (v != null) {
-                            await s.setLlm(
-                              preset: s.llmPreset,
-                              baseUrl: v,
-                              model: s.llmModel,
-                              key: s.llmKey,
+                            await s.providerStore.dispatch(
+                              SaveLanguageProviderAction(
+                                presetId: s.llmPreset,
+                                baseUrl: v,
+                                model: s.llmModel,
+                                key: s.llmKeyFor(s.llmPreset),
+                                grantConsentIfReady: false,
+                              ),
                             );
                           }
                         },
@@ -3173,11 +3870,14 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                           hint: '填写支持的模型名',
                         );
                         if (v != null && v.trim().isNotEmpty) {
-                          await s.setLlm(
-                            preset: s.llmPreset,
-                            baseUrl: s.llmBaseUrl,
-                            model: v,
-                            key: s.llmKey,
+                          await s.providerStore.dispatch(
+                            SaveLanguageProviderAction(
+                              presetId: s.llmPreset,
+                              baseUrl: s.llmBaseUrl,
+                              model: v,
+                              key: s.llmKeyFor(s.llmPreset),
+                              grantConsentIfReady: false,
+                            ),
                           );
                         }
                       },
@@ -3320,38 +4020,40 @@ class TranslationSettingsPage extends StatelessWidget {
               _VoxtSectionCard(
                 title: '通话语音',
                 children: [
-                  Cell(
-                    title: '说进通话的声音',
-                    value: s.cloneName.isNotEmpty
-                        ? s.cloneName
-                        : sonioxVoices.containsKey(s.voice)
-                        ? s.voice
-                        : '克隆声音',
-                    chevron: true,
-                    onTap: () async {
-                      final v = await pickOption<String>(
-                        context,
-                        title: '说进通话的声音',
-                        choices: [
-                          ...voices(),
-                          const Choice('', '克隆的声音', detail: '填克隆声音的 ID'),
-                        ],
-                        selected: s.cloneName.isNotEmpty ? '' : s.voice,
-                      );
-                      if (v == null || !context.mounted) return;
-                      if (v.isNotEmpty) return s.setVoice(v);
-                      final id = await editText(
-                        context,
-                        title: '克隆声音的 ID',
-                        initial: s.cloneName.isNotEmpty ? s.voice : '',
-                        hint: '在 Soniox 控制台可以看到',
-                      );
-                      if (id != null && id.trim().isNotEmpty) {
-                        await s.setVoice(id.trim(), cloneName: '克隆声音');
-                      }
-                    },
-                  ),
-                  SpeedCell(speed: s.speed, onChanged: s.setSpeed),
+                  if (s.speechPreset == 'soniox' && s.translate) ...[
+                    Cell(
+                      title: '说进通话的声音',
+                      value: s.cloneName.isNotEmpty
+                          ? s.cloneName
+                          : sonioxVoices.containsKey(s.voice)
+                          ? s.voice
+                          : '克隆声音',
+                      chevron: true,
+                      onTap: () async {
+                        final v = await pickOption<String>(
+                          context,
+                          title: '说进通话的声音',
+                          choices: [
+                            ...voices(),
+                            const Choice('', '克隆的声音', detail: '填克隆声音的 ID'),
+                          ],
+                          selected: s.cloneName.isNotEmpty ? '' : s.voice,
+                        );
+                        if (v == null || !context.mounted) return;
+                        if (v.isNotEmpty) return s.setVoice(v);
+                        final id = await editText(
+                          context,
+                          title: '克隆声音的 ID',
+                          initial: s.cloneName.isNotEmpty ? s.voice : '',
+                          hint: '在 Soniox 控制台可以看到',
+                        );
+                        if (id != null && id.trim().isNotEmpty) {
+                          await s.setVoice(id.trim(), cloneName: '克隆声音');
+                        }
+                      },
+                    ),
+                    SpeedCell(speed: s.speed, onChanged: s.setSpeed),
+                  ],
                   Cell(
                     title: '听你说话的麦克风',
                     value: micChoices
@@ -3368,26 +4070,28 @@ class TranslationSettingsPage extends StatelessWidget {
                       if (v != null) await s.setMicMode(v);
                     },
                   ),
-                  Cell(
-                    title: '把对方的话念给我听',
-                    switchValue: s.readToMe,
-                    onSwitch: s.setReadToMe,
-                  ),
-                  if (s.readToMe)
+                  if (s.speechPreset == 'soniox' && s.translate) ...[
                     Cell(
-                      title: '念给我听的声音',
-                      value: s.readVoice,
-                      chevron: true,
-                      onTap: () async {
-                        final v = await pickOption<String>(
-                          context,
-                          title: '念给我听的声音',
-                          choices: voices(),
-                          selected: s.readVoice,
-                        );
-                        if (v != null) await s.setReadVoice(v);
-                      },
+                      title: '把对方的话念给我听',
+                      switchValue: s.readToMe,
+                      onSwitch: s.setReadToMe,
                     ),
+                    if (s.readToMe)
+                      Cell(
+                        title: '念给我听的声音',
+                        value: s.readVoice,
+                        chevron: true,
+                        onTap: () async {
+                          final v = await pickOption<String>(
+                            context,
+                            title: '念给我听的声音',
+                            choices: voices(),
+                            selected: s.readVoice,
+                          );
+                          if (v != null) await s.setReadVoice(v);
+                        },
+                      ),
+                  ],
                   if (monitor case final mon?) ...selfMonitorRows(context, mon),
                 ],
               ),
@@ -3639,7 +4343,7 @@ class AdvancedExperimentsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = settings;
     return Scaffold(
-      appBar: AppBar(title: const Text('高级与实验')),
+      appBar: AppBar(title: const Text('开发者选项')),
       body: ListenableBuilder(
         listenable: Listenable.merge([settings, gatewayServer]),
         builder: (context, _) => ListView(
@@ -3813,6 +4517,83 @@ const _appearances = {
   ThemeMode.dark: '深色',
 };
 
+/// Reusable edit dialog shared by [MemoryPage] and [MemoryAutoSaveNudgeBar].
+Future<void> showMemoryEditDialog(
+  BuildContext context,
+  Memory memory,
+  MemoryItem item,
+) async {
+  final result = await showDialog<(String, MemoryCategory)>(
+    context: context,
+    builder: (context) => _MemoryEditDialog(item: item),
+  );
+  if (result != null) {
+    await memory.edit(item.id, result.$1, category: result.$2);
+  }
+}
+
+class _MemoryEditDialog extends StatefulWidget {
+  const _MemoryEditDialog({required this.item});
+  final MemoryItem item;
+
+  @override
+  State<_MemoryEditDialog> createState() => _MemoryEditDialogState();
+}
+
+class _MemoryEditDialogState extends State<_MemoryEditDialog> {
+  late final TextEditingController _c = TextEditingController(
+    text: widget.item.text,
+  );
+  late MemoryCategory _cat = widget.item.category;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('改这件事'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final option in MemoryCategory.values)
+                _ChoiceChipFlat(
+                  label: option.label,
+                  selected: _cat == option,
+                  onTap: () => setState(() => _cat = option),
+                ),
+            ],
+          ),
+          const SizedBox(height: UiSpace.m),
+          TextField(
+            controller: _c,
+            autofocus: true,
+            minLines: 2,
+            maxLines: 6,
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      Link(
+        '删除',
+        destructive: true,
+        onPressed: () => Navigator.pop(context, ('', _cat)),
+      ),
+      Link('取消', onPressed: () => Navigator.pop(context)),
+      Link('保存', onPressed: () => Navigator.pop(context, (_c.text, _cat))),
+    ],
+  );
+}
+
 /// What the agent gradually learns about the user across calls & meetings:
 /// grouped by category, fully transparent, editable, and deletable.
 class MemoryPage extends StatelessWidget {
@@ -3820,57 +4601,8 @@ class MemoryPage extends StatelessWidget {
   final Memory memory;
   final CallSettings settings;
 
-  Future<void> _edit(BuildContext context, MemoryItem item) async {
-    final c = TextEditingController(text: item.text);
-    var cat = item.category;
-    final result = await showDialog<(String, MemoryCategory)>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setState) => AlertDialog(
-          title: const Text('改这件事'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final option in MemoryCategory.values)
-                      _ChoiceChipFlat(
-                        label: option.label,
-                        selected: cat == option,
-                        onTap: () => setState(() => cat = option),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: UiSpace.m),
-                TextField(
-                  controller: c,
-                  autofocus: true,
-                  minLines: 2,
-                  maxLines: 6,
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            Link(
-              '删除',
-              destructive: true,
-              onPressed: () => Navigator.pop(context, ('', cat)),
-            ),
-            Link('取消', onPressed: () => Navigator.pop(context)),
-            Link('保存', onPressed: () => Navigator.pop(context, (c.text, cat))),
-          ],
-        ),
-      ),
-    );
-    if (result != null) {
-      await memory.edit(item.id, result.$1, category: result.$2);
-    }
-  }
+  Future<void> _edit(BuildContext context, MemoryItem item) =>
+      showMemoryEditDialog(context, memory, item);
 
   Future<void> _add(BuildContext context) async {
     final c = TextEditingController();
@@ -4555,11 +5287,17 @@ class RecordPage extends StatefulWidget {
 
 class _RecordPageState extends State<RecordPage> {
   bool _mindMap = false;
-  bool _showingAi = false;
   int? _highlightAtMs;
   String? _highlightQuote;
   final Map<String, GlobalKey> _lineKeys = {};
   late final AskAiThread _recordThread;
+  final _askCtrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _askCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -4729,17 +5467,43 @@ class _RecordPageState extends State<RecordPage> {
     }
   }
 
-  void _askAi() {
+  void _askAi({String? initialPrompt}) {
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-    if (!_showingAi) {
-      setState(() => _showingAi = true);
-    }
+    final r = widget.record;
+    final mem = widget.call.memory;
+    unawaited(
+      showAskMeetingSheet(
+        context,
+        call: widget.call,
+        settings: widget.settings,
+        native: widget.native,
+        records: [r],
+        allRecords: [r],
+        lockScope: true,
+        popOnCitationTap: true,
+        initialPrompt: initialPrompt,
+        onEditMemory: mem == null
+            ? null
+            : (item) => showMemoryEditDialog(context, mem, item),
+        onJumpToCitation: _handleCitationJump,
+        onOpenSettings: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => SettingsPage(
+              settings: widget.settings,
+              phone: widget.native,
+              memory: mem,
+              mcpTransport: widget.mcpTransport,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _handleCitationJump(AgentCitation citation) {
     if (citation.recordingId == widget.record.id) {
       setState(() {
-        _showingAi = false;
         _highlightAtMs = citation.startMs;
         _highlightQuote = citation.quote;
       });
@@ -4868,16 +5632,13 @@ class _RecordPageState extends State<RecordPage> {
       final sorted = [...r.lines]..sort((a, b) => a.atMs.compareTo(b.atMs));
       final writing = widget.call.writingMinutes;
       final isWritingThis = writing;
-      final aiLabel = _recordThread.sending
-          ? '问 AI（回复中）'
-          : _recordThread.turns.isNotEmpty
-          ? '问 AI (${_recordThread.turns.length})'
-          : '问 AI';
+      final suggestions = buildContextualSuggestions([r]);
+      final mem = widget.call.memory;
       return Scaffold(
         appBar: AppBar(
           title: Text(r.title),
           actions: [
-            if (_showingAi && _recordThread.turns.isNotEmpty)
+            if (_recordThread.turns.isNotEmpty)
               IconButton(
                 key: const ValueKey('ask-new-thread-btn'),
                 tooltip: '新对话',
@@ -4888,66 +5649,10 @@ class _RecordPageState extends State<RecordPage> {
         ),
         body: Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                UiSpace.l,
-                UiSpace.xs,
-                UiSpace.l,
-                UiSpace.s,
-              ),
-              child: SegmentedToggle<bool>(
-                value: _showingAi,
-                onChanged: (v) {
-                  if (v) {
-                    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
-                  }
-                  setState(() => _showingAi = v);
-                },
-                options: [
-                  const SegmentedOption<bool>(
-                    key: ValueKey('record-tab-notes'),
-                    value: false,
-                    icon: Icons.article_outlined,
-                    label: '纪要与原文',
-                  ),
-                  SegmentedOption<bool>(
-                    key: const ValueKey('record-tab-ai'),
-                    value: true,
-                    icon: Icons.auto_awesome_outlined,
-                    label: aiLabel,
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: uiHairline, thickness: uiHairline, color: c.line),
             Expanded(
-              child: _showingAi
-                  ? AskAiChatView(
-                      key: const ValueKey('record-embedded-ai'),
-                      thread: _recordThread,
-                      call: widget.call,
-                      settings: widget.settings,
-                      native: widget.native,
-                      initialRecords: [r],
-                      allRecords: [r],
-                      lockScope: true,
-                      embedded: true,
-                      onJumpToCitation: _handleCitationJump,
-                      onOpenSettings: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => SettingsPage(
-                            settings: widget.settings,
-                            phone: widget.native,
-                            memory: widget.call.memory,
-                            mcpTransport: widget.mcpTransport,
-                          ),
-                        ),
-                      ),
-                    )
-                  : ListView(
-                      padding: _page,
-                      children: [
+              child: ListView(
+                padding: _page,
+                children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(UiSpace.xs, 4, UiSpace.xs, UiSpace.s),
               child: Text(
@@ -4998,7 +5703,7 @@ class _RecordPageState extends State<RecordPage> {
               ),
             ),
 
-            // 5-verb strip: Copy / Share / Ask AI / Sync / Delete
+            // 4-verb strip: Copy / Share / Sync / Delete
             Container(
               key: const ValueKey('record-action-strip'),
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: UiSpace.xs),
@@ -5029,14 +5734,6 @@ class _RecordPageState extends State<RecordPage> {
                     label: '分享',
                     tooltip: '转发文字或发送 .md 文件',
                     onTap: () => unawaited(_shareRecord()),
-                  ),
-                  _RecordActionTile(
-                    key: const ValueKey('record-ask-ai'),
-                    icon: Icons.auto_awesome_outlined,
-                    label: '问AI',
-                    tooltip: '针对这通会议提问或写跟进',
-                    highlighted: true,
-                    onTap: _askAi,
                   ),
                   _RecordActionTile(
                     key: const ValueKey('record-sync'),
@@ -5370,8 +6067,154 @@ class _RecordPageState extends State<RecordPage> {
                 ],
               ),
             ],
+                ],
+              ),
+            ),
+            MemoryAutoSaveNudgeBar(
+              memory: mem,
+              onEdit: mem == null
+                  ? null
+                  : (item) => showMemoryEditDialog(context, mem, item),
+            ),
+            Container(
+              key: const ValueKey('record-ask-dock'),
+              decoration: BoxDecoration(
+                color: c.group,
+                border: Border(top: BorderSide(color: c.line, width: uiHairline)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_recordThread.hasActivity || suggestions.isNotEmpty) ...[
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              if (_recordThread.hasActivity) ...[
+                                InkWell(
+                                  key: const ValueKey('record-ask-continue'),
+                                  borderRadius: BorderRadius.circular(UiRadius.pill),
+                                  onTap: () => _askAi(),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.text,
+                                      borderRadius: BorderRadius.circular(UiRadius.pill),
+                                    ),
+                                    child: Text(
+                                      _recordThread.sending
+                                          ? '回复中…'
+                                          : '继续对话（${_recordThread.turns.length} 条）',
+                                      style: TextStyle(
+                                        fontSize: UiType.small,
+                                        fontWeight: FontWeight.w600,
+                                        color: c.onText,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              for (final (idx, q) in suggestions.indexed) ...[
+                                InkWell(
+                                  key: ValueKey('record-ask-chip-$idx'),
+                                  borderRadius: BorderRadius.circular(UiRadius.pill),
+                                  onTap: () => _askAi(initialPrompt: q),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 7,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: c.surfaceSubtle,
+                                      borderRadius: BorderRadius.circular(UiRadius.pill),
+                                    ),
+                                    child: Text(
+                                      q,
+                                      style: TextStyle(
+                                        fontSize: UiType.small,
+                                        fontWeight: FontWeight.w500,
+                                        color: c.text,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (idx + 1 < suggestions.length)
+                                  const SizedBox(width: 8),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
                       ],
-                    ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: const ValueKey('record-ask-input'),
+                              controller: _askCtrl,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (v) {
+                                final q = v.trim();
+                                if (q.isEmpty) return;
+                                _askCtrl.clear();
+                                _askAi(initialPrompt: q);
+                              },
+                              decoration: InputDecoration(
+                                hintText: '针对这段记录提问…',
+                                filled: true,
+                                fillColor: c.surfaceSubtle,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                  borderSide: BorderSide.none,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            key: const ValueKey('record-ask-send'),
+                            tooltip: '发送提问',
+                            style: IconButton.styleFrom(
+                              backgroundColor: c.text,
+                              foregroundColor: c.onText,
+                              minimumSize: const Size(38, 38),
+                              padding: EdgeInsets.zero,
+                            ),
+                            onPressed: () {
+                              final q = _askCtrl.text.trim();
+                              if (q.isEmpty) {
+                                _askAi();
+                                return;
+                              }
+                              _askCtrl.clear();
+                              _askAi(initialPrompt: q);
+                            },
+                            icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -5399,7 +6242,6 @@ class _RecordActionTile extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     this.destructive = false,
-    this.highlighted = false,
   });
 
   final IconData icon;
@@ -5407,28 +6249,19 @@ class _RecordActionTile extends StatelessWidget {
   final String tooltip;
   final VoidCallback onTap;
   final bool destructive;
-  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final fg = destructive
-        ? c.red
-        : highlighted
-        ? c.onText
-        : c.text;
-    final labelColor = destructive
-        ? c.red
-        : highlighted
-        ? c.onText
-        : c.muted;
+    final fg = destructive ? c.red : c.text;
+    final labelColor = destructive ? c.red : c.muted;
     return Expanded(
       child: Tooltip(
         message: tooltip,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),
           child: Material(
-            color: highlighted ? c.text : Colors.transparent,
+            color: Colors.transparent,
             borderRadius: BorderRadius.circular(UiRadius.control),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
@@ -5996,25 +6829,33 @@ class _LocalSectionState extends State<_LocalSection>
     super.dispose();
   }
 
+  String _cloudSpeechLabel() {
+    final snap = widget.settings.providerStore.snapshot;
+    return snap.isSpeechReady
+        ? speechPresetById(snap.activeSpeechPresetId).label
+        : '云端识别模型';
+  }
+
   Future<void> _pick() async {
     final s = widget.settings;
     final mine = languageName(s.myLanguage);
     final theirs = s.theirAuto ? '对方语言' : languageName(s.theirLanguage);
+    final cloudLabel = _cloudSpeechLabel();
     final v = await pickOption<String>(
       context,
-      title: '识别和翻译',
+      title: '离线识别方式',
       selected: s.localSide,
       choices: [
-        const Choice('', '都用 Soniox', detail: '支持自动识别语言，中英混着说也能识别，按用量付费'),
+        Choice('', '仅用云端', detail: '双路均使用$cloudLabel，支持自动识别语言'),
         Choice(
           localMe,
-          '你说的用手机本地',
-          detail: '你说的$mine在手机上识别、翻成$theirs，免费；对方说的仍用 Soniox',
+          '我方用本机离线',
+          detail: '我方说的$mine在本机识别并译为$theirs，对方仍用$cloudLabel',
         ),
         Choice(
           localThem,
-          '对方说的用手机本地',
-          detail: '对方说的$theirs在手机上识别、翻成$mine，免费；你说的仍用 Soniox',
+          '对方用本机离线',
+          detail: '对方说的$theirs在本机识别并译为$mine，我方仍用$cloudLabel',
         ),
       ],
     );
@@ -6025,32 +6866,38 @@ class _LocalSectionState extends State<_LocalSection>
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([widget.settings, widget.local]),
+    listenable: Listenable.merge([
+      widget.settings,
+      widget.settings.providerStore,
+      widget.local,
+    ]),
     builder: (context, _) {
       final s = widget.settings, local = widget.local;
       final pair = s.localPair;
+      final cloudLabel = _cloudSpeechLabel();
       final st = pair != null && local.checkedSource == pair.source
           ? local.status
           : null;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const GroupLabel('识别和翻译'),
+          const GroupLabel('离线识别'),
           Group(
             children: [
               Cell(
-                title: '方式',
+                key: const ValueKey('dev-local-mode'),
+                title: '离线识别方式',
                 value: switch (s.localSide) {
-                  localMe => '你说的用手机本地',
-                  localThem => '对方说的用手机本地',
-                  _ => '都用 Soniox',
+                  localMe => '我方用本机离线',
+                  localThem => '对方用本机离线',
+                  _ => '仅用云端',
                 },
                 chevron: true,
                 onTap: _pick,
               ),
               if (s.localNeedsExplicitLanguage)
                 const Cell(
-                  title: '请先在上方「用法与语言」指定对方语言',
+                  title: '请先在「语言和翻译」中指定对方语言',
                   warning: '离线模型不支持自动语言识别',
                 ),
               if (pair != null) ...[
@@ -6068,9 +6915,8 @@ class _LocalSectionState extends State<_LocalSection>
           ),
           if (pair != null)
             GroupFooter(
-              '手机一次只能离线识别一路，另一边仍用 Soniox。手机本地的翻译和断句可能不如 Soniox。'
-              '下载离线语音识别和离线翻译时会连接 Google'
-              '${widget.inCall ? '。换方式从下一通电话起生效' : ''}',
+              '本机一次只能离线识别一路，另一路继续使用$cloudLabel。下载离线语音和翻译包时会连接系统服务'
+              '${widget.inCall ? '，切换后从下一通通话起生效' : ''}。',
             ),
           if (pair != null &&
               (st?.system == 'installed' ||

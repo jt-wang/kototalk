@@ -7,8 +7,10 @@ import 'package:koto_meeting_notes/citations.dart';
 import 'package:koto_meeting_notes/tags.dart';
 
 import 'agent.dart';
+import 'ask_ai_suggestions.dart';
 import 'call.dart';
 import 'llm.dart';
+import 'memory.dart';
 import 'native.dart';
 import 'record.dart';
 import 'settings.dart';
@@ -27,6 +29,8 @@ Future<void> showAskMeetingSheet(
   Future<List<CallRecord>> Function()? loadAllRecords,
   bool lockScope = false,
   bool popOnCitationTap = false,
+  String? initialPrompt,
+  Future<void> Function(MemoryItem item)? onEditMemory,
   ValueChanged<AgentCitation>? onJumpToCitation,
   VoidCallback? onOpenSettings,
 }) async {
@@ -50,6 +54,8 @@ Future<void> showAskMeetingSheet(
         loadAllRecords: loadAllRecords,
         lockScope: lockScope,
         popOnCitationTap: popOnCitationTap,
+        initialPrompt: initialPrompt,
+        onEditMemory: onEditMemory,
         onJumpToCitation: onJumpToCitation,
         onOpenSettings: onOpenSettings,
       ),
@@ -330,6 +336,8 @@ class AskAiPage extends StatelessWidget {
     this.loadAllRecords,
     this.lockScope = false,
     this.popOnCitationTap = false,
+    this.initialPrompt,
+    this.onEditMemory,
     this.onJumpToCitation,
     this.onOpenSettings,
   });
@@ -343,6 +351,8 @@ class AskAiPage extends StatelessWidget {
   final Future<List<CallRecord>> Function()? loadAllRecords;
   final bool lockScope;
   final bool popOnCitationTap;
+  final String? initialPrompt;
+  final Future<void> Function(MemoryItem item)? onEditMemory;
   final ValueChanged<AgentCitation>? onJumpToCitation;
   final VoidCallback? onOpenSettings;
 
@@ -360,6 +370,8 @@ class AskAiPage extends StatelessWidget {
       lockScope: lockScope,
       embedded: false,
       popOnCitationTap: popOnCitationTap,
+      initialPrompt: initialPrompt,
+      onEditMemory: onEditMemory,
       onJumpToCitation: onJumpToCitation,
       onOpenSettings: onOpenSettings,
     );
@@ -370,8 +382,7 @@ class AskAiPage extends StatelessWidget {
 ///
 /// - When [embedded] is `false` (default, used by [AskAiPage]), renders a full
 ///   [Scaffold] with a standard [AppBar] (no dismissible modal sheet).
-/// - When [embedded] is `true` (used inline inside [RecordPage]'s `问 AI` tab),
-///   renders the full-height conversation & composer directly in place.
+/// - When [embedded] is `true`, renders the conversation & composer inline.
 class AskAiChatView extends StatefulWidget {
   const AskAiChatView({
     super.key,
@@ -385,6 +396,8 @@ class AskAiChatView extends StatefulWidget {
     this.lockScope = false,
     this.embedded = false,
     this.popOnCitationTap = false,
+    this.initialPrompt,
+    this.onEditMemory,
     this.onJumpToCitation,
     this.onOpenSettings,
   });
@@ -399,6 +412,8 @@ class AskAiChatView extends StatefulWidget {
   final bool lockScope;
   final bool embedded;
   final bool popOnCitationTap;
+  final String? initialPrompt;
+  final Future<void> Function(MemoryItem item)? onEditMemory;
   final ValueChanged<AgentCitation>? onJumpToCitation;
   final VoidCallback? onOpenSettings;
 
@@ -417,18 +432,18 @@ class _AskAiChatViewState extends State<AskAiChatView> {
   Set<String> get _selectedTags => _thread.selectedTags;
   bool get _sending => _thread.sending;
 
-  static const _starters = <String>[
-    '提炼最核心的 3 个结论和潜在风险',
-    '写一封简洁的会后跟进邮件',
-    '按负责人整理全部待办和截止时间',
-  ];
-
   @override
   void initState() {
     super.initState();
     _input = TextEditingController(text: _thread.draftInput);
     _loadedPool = List<CallRecord>.from(widget.allRecords);
     _thread.addListener(_onThreadChanged);
+    final seed = widget.initialPrompt?.trim() ?? '';
+    if (seed.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_send(seed));
+      });
+    }
   }
 
   void _onThreadChanged() {
@@ -680,52 +695,63 @@ class _AskAiChatViewState extends State<AskAiChatView> {
             padding: const EdgeInsets.all(UiSpace.page),
             children: [
               if (_turns.isEmpty) ...[
-                Text(
-                  '试试这样问',
-                  style: TextStyle(
-                    fontSize: UiType.small,
-                    fontWeight: FontWeight.w500,
-                    color: c.muted,
-                  ),
-                ),
-                const SizedBox(height: UiSpace.s),
-                for (final prompt in _starters) ...[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(UiRadius.control),
-                    onTap: () => unawaited(_send(prompt)),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: UiSpace.m,
-                        vertical: 11,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.surfaceSubtle,
-                        borderRadius: BorderRadius.circular(UiRadius.control),
-                        border: Border.all(color: c.line, width: uiHairline),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              prompt,
-                              style: TextStyle(
-                                fontSize: UiType.body,
-                                color: c.text,
+                Builder(
+                  builder: (context) {
+                    final suggestions = buildContextualSuggestions(scope);
+                    if (suggestions.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '试试这样问',
+                          style: TextStyle(
+                            fontSize: UiType.small,
+                            fontWeight: FontWeight.w500,
+                            color: c.muted,
+                          ),
+                        ),
+                        const SizedBox(height: UiSpace.s),
+                        for (final prompt in suggestions) ...[
+                          InkWell(
+                            borderRadius: BorderRadius.circular(UiRadius.control),
+                            onTap: () => unawaited(_send(prompt)),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: UiSpace.m,
+                                vertical: 11,
+                              ),
+                              decoration: BoxDecoration(
+                                color: c.surfaceSubtle,
+                                borderRadius: BorderRadius.circular(UiRadius.control),
+                                border: Border.all(color: c.line, width: uiHairline),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      prompt,
+                                      style: TextStyle(
+                                        fontSize: UiType.body,
+                                        color: c.text,
+                                      ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.arrow_upward_rounded,
+                                    size: 16,
+                                    color: c.muted,
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          Icon(
-                            Icons.arrow_upward_rounded,
-                            size: 16,
-                            color: c.muted,
-                          ),
+                          const SizedBox(height: UiSpace.s),
                         ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: UiSpace.s),
-                ],
+                      ],
+                    );
+                  },
+                ),
               ] else
                 for (final turn in _turns) ...[
                   _TurnBubble(
@@ -773,6 +799,10 @@ class _AskAiChatViewState extends State<AskAiChatView> {
                 ),
             ],
           ),
+        ),
+        MemoryAutoSaveNudgeBar(
+          memory: widget.call.memory,
+          onEdit: widget.onEditMemory,
         ),
         Divider(height: uiHairline, thickness: uiHairline, color: c.line),
         SafeArea(
@@ -1118,6 +1148,133 @@ class _TurnBubbleState extends State<_TurnBubble> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Subtle non-blocking bar shown when memory is automatically saved during a
+/// call, post-call reflection, or Ask AI turn. Gives the user quick `修改`,
+/// `撤销` (deletes and tombstones), and dismiss controls.
+class MemoryAutoSaveNudgeBar extends StatelessWidget {
+  const MemoryAutoSaveNudgeBar({
+    super.key,
+    required this.memory,
+    this.onEdit,
+  });
+
+  final Memory? memory;
+  final Future<void> Function(MemoryItem item)? onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final mem = memory;
+    if (mem == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: mem,
+      builder: (context, _) {
+        final nudge = mem.pendingNudge;
+        if (nudge == null) return const SizedBox.shrink();
+        final c = context.colors;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            UiSpace.m,
+            0,
+            UiSpace.m,
+            UiSpace.s,
+          ),
+          child: Container(
+            key: const ValueKey('memory-nudge-bar'),
+            padding: const EdgeInsets.fromLTRB(12, 9, 8, 9),
+            decoration: BoxDecoration(
+              color: c.surfaceSubtle,
+              borderRadius: BorderRadius.circular(UiRadius.group),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '已自动记住（${nudge.source.label}）',
+                        style: TextStyle(
+                          fontSize: UiType.small,
+                          fontWeight: FontWeight.w600,
+                          color: c.muted,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        nudge.item.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: UiType.small + 1,
+                          fontWeight: FontWeight.w500,
+                          color: c.text,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (onEdit != null)
+                  TextButton(
+                    key: const ValueKey('memory-nudge-edit'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: c.text,
+                      minimumSize: Size.zero,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => unawaited(onEdit!(nudge.item)),
+                    child: const Text(
+                      '修改',
+                      style: TextStyle(
+                        fontSize: UiType.small + 1,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                TextButton(
+                  key: const ValueKey('memory-nudge-undo'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: c.muted,
+                    minimumSize: Size.zero,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => unawaited(mem.undoAutoSave(nudge)),
+                  child: const Text(
+                    '撤销',
+                    style: TextStyle(
+                      fontSize: UiType.small + 1,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: const ValueKey('memory-nudge-dismiss'),
+                  tooltip: '关闭提醒',
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  padding: EdgeInsets.zero,
+                  iconSize: 16,
+                  color: c.muted,
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: mem.dismissNudge,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

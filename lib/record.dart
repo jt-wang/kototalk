@@ -17,7 +17,7 @@ import 'languages.dart';
 
 /// Shown in the export's app_version.
 const appVersion =
-    '0.6.1 (${String.fromEnvironment('GIT_COMMIT', defaultValue: 'dev')})';
+    '0.6.2 (${String.fromEnvironment('GIT_COMMIT', defaultValue: 'dev')})';
 
 /// One sentence of the call.
 class Line {
@@ -112,11 +112,13 @@ class Minutes {
     this.decisions = const [],
     this.actions = const [],
     this.openQuestions = const [],
+    this.suggestedQuestions = const [],
   });
   final String model, language;
   final DateTime generatedAt;
   final List<SummaryItem> keyPoints, decisions, openQuestions;
   final List<SummaryAction> actions;
+  final List<String> suggestedQuestions;
 
   bool get isEmpty =>
       keyPoints.isEmpty &&
@@ -132,6 +134,7 @@ class Minutes {
     'decisions': [for (final i in decisions) i.toJson()],
     'actions': [for (final a in actions) a.toJson()],
     'openQuestions': [for (final i in openQuestions) i.toJson()],
+    if (suggestedQuestions.isNotEmpty) 'suggestedQuestions': suggestedQuestions,
   };
 
   static Minutes fromJson(Map<String, dynamic> j) {
@@ -151,6 +154,10 @@ class Minutes {
       keyPoints: items('keyPoints'),
       decisions: items('decisions'),
       openQuestions: items('openQuestions'),
+      suggestedQuestions: [
+        for (final q in (j['suggestedQuestions'] as List? ?? const []))
+          if ('$q'.trim().isNotEmpty) '$q'.trim(),
+      ],
       actions: [
         for (final m in (j['actions'] as List? ?? const []).whereType<Map>())
           if (at(m).isNotEmpty)

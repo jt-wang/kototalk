@@ -336,6 +336,7 @@ Future<int> reflectOnUserMemory({
         category: cat,
         replaces: replaces,
         from: callId,
+        source: MemorySaveSource.postCall,
       );
       if (got != null) saved++;
     }

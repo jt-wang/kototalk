@@ -281,12 +281,6 @@ void main() {
         home: SettingsPage(settings: settings, phone: FakePhone()),
       ),
     );
-    final adv = find.byKey(const ValueKey('settings-advanced-experiments'));
-    await tester.scrollUntilVisible(adv, 400);
-    await tester.ensureVisible(adv);
-    await tester.pumpAndSettle();
-    await tester.tap(adv);
-    await tester.pumpAndSettle();
     final row = find.byKey(const ValueKey('settings-diagnostics'));
     await tester.scrollUntilVisible(row, 400);
     await tester.ensureVisible(row);

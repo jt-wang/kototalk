@@ -159,7 +159,7 @@ packages:
     source: hosted
     version: "1.0.927"
   flutter_agent_memory:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: flutter_agent_memory
       sha256: e0490d64ba190ecc6f5926cfd9c76f71036c1ac428417c63a7d2c353011f917c

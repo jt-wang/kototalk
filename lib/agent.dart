@@ -1200,6 +1200,7 @@ class Agent extends ChangeNotifier {
                 category: cat,
                 replaces: r is num ? r.toInt() : null,
                 from: callId,
+                source: MemorySaveSource.liveCall,
               )
               .then((got) {
                 // Gone already: forgotten before the save finished.
@@ -1395,6 +1396,7 @@ Future<
     List<MinuteItem> decisions,
     List<MinuteItem> actions,
     List<MinuteItem> openQuestions,
+    List<String> suggestedQuestions,
     int inputTokens,
     int outputTokens,
   })
@@ -1447,11 +1449,21 @@ summarize(
           due: row['due'] is String ? row['due'] as String : null,
         ),
   ];
+  final seenSuggested = <String>{};
+  final suggested = <String>[];
+  for (final row in (j['suggested_questions'] as List? ?? const [])) {
+    final text = '$row'.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (text.isEmpty) continue;
+    if (!seenSuggested.add(text.toLowerCase())) continue;
+    suggested.add(text);
+    if (suggested.length >= 3) break;
+  }
   return (
     keyPoints: items('key_points', 'text'),
     decisions: items('decisions', 'text'),
     actions: items('action_items', 'task'),
     openQuestions: items('open_questions', 'text'),
+    suggestedQuestions: suggested,
     inputTokens: reply.inputTokens,
     outputTokens: reply.outputTokens,
   );

@@ -394,11 +394,11 @@ void main() {
         home: SettingsPage(settings: settings, phone: phone),
       ),
     );
-    final adv = find.byKey(const ValueKey('settings-advanced-experiments'));
-    await tester.scrollUntilVisible(adv, 300);
-    await tester.ensureVisible(adv);
+    final dev = find.byKey(const ValueKey('settings-developer-options'));
+    await tester.scrollUntilVisible(dev, 300);
+    await tester.ensureVisible(dev);
     await tester.pumpAndSettle();
-    await tester.tap(adv);
+    await tester.tap(dev);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('合计'), 300);
     expect(find.textContaining('累计费用（3 通'), findsOneWidget);

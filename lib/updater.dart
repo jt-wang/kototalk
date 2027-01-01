@@ -22,7 +22,7 @@ const kotoTalkReleasesApiUrl =
     'https://api.github.com/repos/jt-wang/kototalk/releases?per_page=20';
 
 /// Current semantic version and injected build commit (`--dart-define=GIT_COMMIT=...`).
-const appSemver = '0.6.1';
+const appSemver = '0.6.2';
 const appGitCommit = String.fromEnvironment('GIT_COMMIT', defaultValue: 'dev');
 
 /// Release check cadence (mirrors Voxt's `updates_github.go`: once every 24h).

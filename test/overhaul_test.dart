@@ -283,19 +283,25 @@ void main() {
       expect(phone.sharedFiles.single.paths.single, endsWith('.md'));
       expect(File(phone.sharedFiles.single.paths.single).existsSync(), isTrue);
 
-      // Ask built-in Meeting AI inline inside RecordPage (non-modal tab!).
+      // Dismiss the copy-outline snackbar sitting over the bottom dock before tapping send.
+      ScaffoldMessenger.of(tester.element(find.byKey(const ValueKey('record-ask-dock')))).hideCurrentSnackBar();
+      await tester.pumpAndSettle();
+
+      // Ask built-in Meeting AI via persistent bottom dock (no duplicate top tab).
       replies = [const LlmReply('结论：下周五前交付，周三发报价单。', [], 90, 30)];
-      await tester.tap(find.byKey(const ValueKey('record-ask-ai')));
+      expect(find.byKey(const ValueKey('record-tab-notes')), findsNothing);
+      expect(find.byKey(const ValueKey('record-tab-ai')), findsNothing);
+      await tester.enterText(find.byKey(const ValueKey('record-ask-input')), '核心结论是什么？');
+      await tester.tap(find.byKey(const ValueKey('record-ask-send')));
       await tester.pumpAndSettle();
-      expect(find.byType(BottomSheet), findsNothing);
-      await tester.enterText(find.byKey(const ValueKey('ask-ai-input')), '核心结论是什么？');
-      await tester.runAsync(() async {
-        await tester.tap(find.byKey(const ValueKey('ask-ai-send')));
-        await Future<void>.delayed(const Duration(milliseconds: 80));
-      });
-      await tester.pumpAndSettle();
+      for (var i = 0; i < 10 && find.text('结论：下周五前交付，周三发报价单。').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 30)),
+        );
+        await tester.pumpAndSettle();
+      }
       expect(find.text('结论：下周五前交付，周三发报价单。'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('record-tab-notes')));
+      await tester.pageBack();
       await tester.pumpAndSettle();
 
       // Summary Language Switcher sheet regenerates in bilingual mode.
