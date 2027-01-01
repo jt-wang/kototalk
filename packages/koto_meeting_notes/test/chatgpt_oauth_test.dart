@@ -693,11 +693,29 @@ void main() {
       );
     });
 
+    test('chatGptModels matches Voxt preset and migrates legacy unsupported defaults', () {
+      expect(defaultChatGptModel, 'gpt-6.1-sol');
+      expect(
+        [for (final m in chatGptModels) m.id],
+        const ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6.1-terra', 'gpt-6-luna'],
+      );
+      expect(normalizeChatGptModel(null), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel(''), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel('gpt-4'), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel('gpt-4.1'), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel('gpt-4.1-mini'), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel('GPT-4O-MINI'), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel('gpt-5-mini'), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel('o4-mini'), 'gpt-6.1-sol');
+      expect(normalizeChatGptModel('gpt-6-luna'), 'gpt-6-luna');
+      expect(normalizeChatGptModel('gpt-6.2-custom'), 'gpt-6.2-custom');
+    });
+
     test('SignedInRequest & SIWCRoutesAndHeaders: sends clean /v1/responses request and default instructions', () async {
       final requests = <McpHttpRequest>[];
       final client = ChatGptResponsesClient(
         tokens: activeTokens(),
-        model: 'gpt-4.1-mini',
+        model: 'gpt-6.1-sol',
         transport: (req, _) async {
           requests.add(req);
           return McpHttpResponse(

@@ -1613,7 +1613,8 @@ class _RunningViewState extends State<RunningView> {
                                 lines[i],
                                 showWho:
                                     i == lines.length - 1 ||
-                                    lines[i + 1].who != lines[i].who,
+                                    lines[i + 1].speakerKey !=
+                                        lines[i].speakerKey,
                               );
                             },
                           ),
@@ -2031,11 +2032,20 @@ class _LineView extends StatelessWidget {
   /// In the running call, where an unspoken line is still on its way.
   final bool live;
 
+  static String _fmtTime(int ms) {
+    final totalSec = (ms ~/ 1000).clamp(0, 863999);
+    final m = (totalSec ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = line;
     final me = l.who == Who.me;
     final c = context.colors;
+    final isPrimarySpeaker =
+        l.speaker.isEmpty ? me : (l.speaker == '1' || l.speaker == '0');
     final status = !me
         ? l.note
         : l.toAgent
@@ -2053,78 +2063,94 @@ class _LineView extends StatelessWidget {
               (!live && l.fromAgent
                   ? '助手拟的，${languageName(l.language)}由模型翻译'
                   : null);
+
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (l.text.isNotEmpty)
+          Text(
+            l.text,
+            style: (!me && l.done && l.translation.isEmpty && l.note == null) ||
+                    l.translation.isEmpty
+                ? _text(context, UiType.item, muted: !l.done && !me)
+                : _text(context, UiType.body, muted: !me && !l.done),
+          ),
+        if (l.translation.isNotEmpty &&
+            l.translation != l.text &&
+            !l.toAgent) ...[
+          if (l.text.isNotEmpty) const SizedBox(height: 3),
+          Text(
+            l.translation,
+            style: me
+                ? _text(context, UiType.body, muted: true)
+                : _text(context, UiType.item, weight: FontWeight.w500),
+          ),
+        ],
+        if (status != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            status,
+            style: _text(
+              context,
+              UiType.small,
+              muted: !(me && l.note != null),
+              red: me && l.note != null,
+            ),
+          ),
+        ],
+      ],
+    );
+
     return Padding(
-      padding: EdgeInsets.only(top: showWho ? 10 : 4, bottom: 2),
+      padding: EdgeInsets.fromLTRB(2, showWho ? 18 : 4, 2, 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (showWho)
             Padding(
-              padding: const EdgeInsets.only(left: 4, bottom: 4),
+              padding: const EdgeInsets.only(bottom: 4),
               child: Row(
                 children: [
                   Text(
-                    me ? '我' : '对方',
+                    l.speakerLabel,
                     style: _text(
                       context,
                       UiType.small,
-                      muted: true,
+                      muted: !isPrimarySpeaker,
                       weight: FontWeight.w600,
                     ),
                   ),
-                  if (!me && l.language.isNotEmpty) ...[
+                  if (l.speaker.isEmpty && !me && l.language.isNotEmpty) ...[
                     const SizedBox(width: 6),
                     Text(
                       languageName(l.language),
                       style: _text(context, UiType.small, muted: true),
                     ),
                   ],
+                  const Spacer(),
+                  if (l.atMs >= 0)
+                    Text(
+                      _fmtTime(l.atMs),
+                      style: _text(context, UiType.small, muted: true).copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                 ],
               ),
             ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: me ? c.group : c.raised,
-              borderRadius: BorderRadius.circular(UiRadius.group),
-              border: Border.all(color: c.line, width: uiHairline),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (l.text.isNotEmpty)
-                  Text(
-                    l.text,
-                    style: !me && l.done && l.translation.isEmpty && l.note == null
-                        ? _text(context, UiType.item)
-                        : _text(context, UiType.body, muted: !me && !l.done),
-                  ),
-                if (l.translation.isNotEmpty &&
-                    l.translation != l.text &&
-                    !l.toAgent) ...[
-                  if (l.text.isNotEmpty) const SizedBox(height: 3),
-                  Text(
-                    l.translation,
-                    style: me
-                        ? _text(context, UiType.body, muted: true)
-                        : _text(context, UiType.item, weight: FontWeight.w500),
-                  ),
-                ],
-                if (status != null) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    status,
-                    style: _text(
-                      context,
-                      UiType.small,
-                      muted: !(me && l.note != null),
-                      red: me && l.note != null,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+          if (l.toAgent)
+            Container(
+              key: ValueKey('agent-note-card-${l.key}'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: c.group,
+                borderRadius: BorderRadius.circular(UiRadius.group),
+                border: Border.all(color: c.line, width: uiHairline),
+              ),
+              child: body,
+            )
+          else
+            body,
         ],
       ),
     );
@@ -5301,7 +5327,8 @@ class _RecordPageState extends State<RecordPage> {
                           : null,
                       child: _LineView(
                         l,
-                        showWho: i == 0 || sorted[i - 1].who != l.who,
+                        showWho: i == 0 ||
+                            sorted[i - 1].speakerKey != l.speakerKey,
                         live: false,
                       ),
                     );

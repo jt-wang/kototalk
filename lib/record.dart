@@ -17,7 +17,7 @@ import 'languages.dart';
 
 /// Shown in the export's app_version.
 const appVersion =
-    '0.6.0 (${String.fromEnvironment('GIT_COMMIT', defaultValue: 'dev')})';
+    '0.6.1 (${String.fromEnvironment('GIT_COMMIT', defaultValue: 'dev')})';
 
 /// One sentence of the call.
 class Line {
@@ -32,6 +32,20 @@ class Line {
 
   /// The language it was said in, as recognized.
   String language = '';
+
+  /// Diarized speaker id from Soniox in single-mic sessions (e.g. `'1'`, `'2'`).
+  /// Empty in dual-channel call sessions where [who] identifies `我` vs `对方`.
+  String speaker = '';
+
+  /// Stable grouping key for consecutive lines spoken by the same person.
+  String get speakerKey => speaker.isNotEmpty
+      ? 'spk:$speaker'
+      : (who == Who.me ? 'me' : 'them');
+
+  /// Display name matching [speakerKey].
+  String get speakerLabel => speaker.isNotEmpty
+      ? '说话人 $speaker'
+      : (who == Who.me ? '我' : '对方');
 
   /// Recognition will not change it any more.
   bool done = false;
@@ -62,6 +76,7 @@ class Line {
     't': text,
     'tr': translation,
     'lang': language,
+    if (speaker.isNotEmpty) 'spk': speaker,
     'spoken': spoken,
     'note': ?note,
     if (fromAgent) 'agent': true,
@@ -78,6 +93,7 @@ class Line {
         ..text = '${j['t'] ?? ''}'
         ..translation = '${j['tr'] ?? ''}'
         ..language = '${j['lang'] ?? ''}'
+        ..speaker = '${j['spk'] ?? ''}'.trim()
         ..done = true
         ..spoken = j['spoken'] == true
         ..note = j['note'] as String?
@@ -417,7 +433,7 @@ class CallArchive implements PastCalls {
         for (final a in m.actions) '- To do: ${a.task}',
       for (final l in sorted)
         if (!l.toAgent && l.text.isNotEmpty)
-          '${l.who == Who.them ? 'Other side' : 'User'}: ${_said(l)}',
+          '${l.speaker.isNotEmpty ? l.speakerLabel : (l.who == Who.them ? 'Other side' : 'User')}: ${_said(l)}',
     ].join('\n');
   }
 }
@@ -434,6 +450,12 @@ MeetingDocument meetingDocument(CallRecord r, {required DateTime exportedAt}) {
     ..sort((a, b) => a.atMs.compareTo(b.atMs));
   final ms = max(r.durationMs, lines.fold(0, (m, l) => max(m, l.endMs)));
   final m = r.minutes;
+  final speakerNames = <String, String>{_me: '我', _them: '对方'};
+  for (final l in lines) {
+    if (l.speaker.isNotEmpty) {
+      speakerNames['spk:${l.speaker}'] = '说话人 ${l.speaker}';
+    }
+  }
   final snapshot = RecordingSnapshot(
     recordingId: 'call:${r.id}',
     version: 1,
@@ -459,7 +481,9 @@ MeetingDocument meetingDocument(CallRecord r, {required DateTime exportedAt}) {
           id: 'seg-${i + 1}',
           s: l.atMs,
           e: max(l.atMs + 1, l.endMs),
-          spk: l.who == Who.me ? _me : _them,
+          spk: l.speaker.isNotEmpty
+              ? 'spk:${l.speaker}'
+              : (l.who == Who.me ? _me : _them),
           t: l.text,
           tr: l.translation.isEmpty || l.translation == l.text
               ? null
@@ -494,7 +518,7 @@ MeetingDocument meetingDocument(CallRecord r, {required DateTime exportedAt}) {
         ? SummaryStatus.failed
         : SummaryStatus.none,
     summaryError: r.minutesError,
-    speakerNames: const {_me: '我', _them: '对方'},
+    speakerNames: speakerNames,
     appVersion: appVersion,
     exportedAt: exportedAt,
     source: 'call',

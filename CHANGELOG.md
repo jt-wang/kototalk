@@ -1,5 +1,29 @@
 # Changelog
 
+## v0.6.1
+
+Fix ChatGPT OAuth model list, enable Soniox speaker diarization, auto-hide and drag floating captions, and switch live transcripts to continuous speaker-grouped flow.
+
+<!-- lang:zh -->
+## 中文
+
+修复 ChatGPT 登录模型名报错，打通说话人区分，改进悬浮字幕避让与拖动，并将实时记录改为连续排版。
+
+- **修复 ChatGPT 登录模型名**：对齐 Voxt 上游 `codex` 模型列表（默认 `gpt-6.1-sol`，可选 `gpt-6-astra`、`gpt-6.1-terra`、`gpt-6-luna`），并自动迁移旧的 `gpt-4`、`gpt-4.1` 等缓存配置，解决总结报错。
+- **区分说话人**：单麦克风模式透传 Soniox 说话人编号，界面与导出 Markdown 显示「说话人 1」「说话人 2」；双通道通话仍保留「我」和「对方」。
+- **连续文字流排版**：去掉每句话独立的边框卡片，按说话人分组紧凑排列并附带时间戳，仅「对助手说的私密备注」和要点卡片保留边框。
+- **悬浮字幕自动避让与全状态拖动**：回到 KotoTalk 前台时自动隐藏实时悬浮字幕并保留内容（设置预览仍常显）；紧凑条、展开面板顶部和收起后的「字」圆球均可自由拖动并记住位置。
+
+<!-- lang:en -->
+## English
+
+Align ChatGPT sign-in models with Voxt, enable Soniox speaker labels, improve floating caption suppression and dragging, and simplify live transcripts into a continuous flow.
+
+- **ChatGPT OAuth model fix**: Matches Voxt upstream `codex` models (`gpt-6.1-sol` default, plus `gpt-6-astra`, `gpt-6.1-terra`, and `gpt-6-luna`) and automatically migrates legacy cached defaults (`gpt-4`, `gpt-4.1`, etc.) so summaries no longer fail with unknown model errors.
+- **Speaker diarization**: Preserves Soniox speaker IDs in single-mic sessions (`Speaker 1`, `Speaker 2`) across live view, archives, and Markdown exports, while dual-channel calls continue to label `Me` and `Other`.
+- **Continuous transcript flow**: Removes per-sentence bordered cards in favor of clean speaker-grouped text runs with right-aligned timestamps; bordered cards are reserved for private notes to the assistant and summary cards.
+- **Floating caption auto-hide & dragging**: Automatically suppresses the live floating overlay while KotoTalk is in the foreground without clearing lines (Settings preview remains visible), and enables dragging across compact, expanded, and collapsed bubble states with saved positions.
+
 ## v0.6.0
 
 Card-grouped UX overhaul, full-canvas Home tap, on-demand live translation, smart call detection, and built-in GitHub Releases auto-update.

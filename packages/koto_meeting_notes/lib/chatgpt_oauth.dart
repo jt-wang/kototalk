@@ -35,20 +35,34 @@ final _uuidBareRe = RegExp(
 );
 final _oauthCodeRe = RegExp(r'^[a-zA-Z0-9_.-]{1,64}$');
 
-/// Default OpenAI Responses API models offered after Sign in with ChatGPT.
+/// ChatGPT (OpenAI) Responses API models matching Voxt `internal/llm/presets.json`.
 const chatGptModels = <({String id, String label, String detail})>[
-  (id: 'gpt-4.1-mini', label: 'GPT-4.1 mini', detail: '默认推荐，响应快、开销低，适合实时建议与总结'),
-  (id: 'gpt-4.1', label: 'GPT-4.1', detail: '更强理解能力，适合长通话纪要与复杂问答'),
-  (id: 'gpt-5-mini', label: 'GPT-5 mini', detail: '新一代轻量推理模型'),
-  (id: 'o4-mini', label: 'o4-mini', detail: '推理优先模型'),
+  (id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', detail: '默认推荐，响应快，适合实时记录与总结'),
+  (id: 'gpt-6-astra', label: 'GPT-6 Astra', detail: '均衡理解能力，适合长会议纪要与问答'),
+  (id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', detail: '强推理能力，适合复杂分析'),
+  (id: 'gpt-6-luna', label: 'GPT-6 Luna', detail: '轻量快速模型'),
 ];
 
-const defaultChatGptModel = 'gpt-4.1-mini';
+const defaultChatGptModel = 'gpt-6.1-sol';
 
-/// Normalizes empty model IDs to the default Responses API model.
+const _legacyChatGptModels = <String>{
+  'gpt-4',
+  'gpt-4.1',
+  'gpt-4.1-mini',
+  'gpt-4.1-nano',
+  'gpt-4o',
+  'gpt-4o-mini',
+  'gpt-5-mini',
+  'o4-mini',
+};
+
+/// Normalizes empty or legacy unsupported ChatGPT OAuth model IDs to [defaultChatGptModel].
 String normalizeChatGptModel(String? model) {
   final trimmed = model?.trim() ?? '';
-  return trimmed.isEmpty ? defaultChatGptModel : trimmed;
+  if (trimmed.isEmpty || _legacyChatGptModels.contains(trimmed.toLowerCase())) {
+    return defaultChatGptModel;
+  }
+  return trimmed;
 }
 
 /// Normalizes `ext_agent_host_id` to `urn:uuid:<lowercase-uuid>`.

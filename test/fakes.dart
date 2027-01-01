@@ -209,6 +209,7 @@ class FakeStt implements SttStreamSession {
   void say(
     String text, {
     String? translation,
+    String? speaker,
     String language = 'zh',
     bool done = true,
     int startMs = 0,
@@ -219,6 +220,7 @@ class FakeStt implements SttStreamSession {
       SttSentence(
         text: text,
         translation: translation,
+        speaker: speaker,
         language: language,
         startMs: startMs,
         endMs: endMs,

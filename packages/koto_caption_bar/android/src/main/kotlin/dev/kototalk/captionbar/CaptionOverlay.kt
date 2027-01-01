@@ -15,6 +15,7 @@ import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -22,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import kotlin.math.abs
 
 /**
  * The floating caption bar over the meeting app (TYPE_APPLICATION_OVERLAY).
@@ -57,6 +59,10 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
         /** Whether a configuration change (Configuration.diff bits) moves or resizes the bar. */
         fun relayoutFor(changes: Int) = changes and (ActivityInfo.CONFIG_ORIENTATION or
             ActivityInfo.CONFIG_SCREEN_SIZE or ActivityInfo.CONFIG_FONT_SCALE) != 0
+
+        /** Whether the floating overlay window should currently be attached to WindowManager. */
+        fun shouldShowWindow(active: Boolean, suppressed: Boolean, previewMode: Boolean) =
+            active && (!suppressed || previewMode)
 
         /** Sample sentences for the preview: enough to scroll the expanded panel. */
         private val PREVIEW = listOf(
@@ -120,9 +126,46 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
     private var collapsed = false
     private var expanded = false
     private var moreOpen = false
+    private var active = false
+    private var suppressed = false
+    private var previewMode = false
     private var showOriginal = prefs.getBoolean("showOriginal", true)
 
     val visible get() = root != null || dot != null
+
+    /**
+     * Suppresses the live floating bar while the main KotoTalk activity is in the foreground
+     * without clearing [lines] or collapsed/expanded state. Preview mode always stays visible.
+     */
+    fun setForegroundSuppressed(value: Boolean) {
+        if (suppressed == value) return
+        suppressed = value
+        if (shouldShowWindow(active, suppressed, previewMode)) {
+            if (!visible) {
+                ensureListening()
+                if (collapsed) addDot() else addBar()
+            }
+            if (root != null) render(0)
+        } else {
+            detachWindow()
+        }
+    }
+
+    private fun ensureListening() {
+        if (!listening) {
+            shownIn = Configuration(context.resources.configuration)
+            context.registerComponentCallbacks(onRotate)
+            listening = true
+        }
+    }
+
+    private fun detachWindow() {
+        if (listening) { context.unregisterComponentCallbacks(onRotate); listening = false }
+        root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        dot?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        root = null
+        dot = null
+    }
 
     /**
      * Rotation changes the screen size, and the system font size the captions' size: lay the bar
@@ -163,12 +206,10 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
         while (lines.size > start) lines.removeAt(lines.size - 1)
         lines.addAll(update)
         this.status = status
+        active = true
+        if (!shouldShowWindow(active, suppressed, previewMode)) return
         if (!visible) {
-            if (!listening) {
-                shownIn = Configuration(context.resources.configuration)
-                context.registerComponentCallbacks(onRotate)
-                listening = true
-            }
+            ensureListening()
             if (collapsed) addDot() else addBar()
         }
         if (root != null) render(start)
@@ -190,6 +231,8 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
      * and try its style before a call. [hide] closes it; 停止 on the bar comes through [onAction].
      */
     fun showPreview() {
+        previewMode = true
+        active = true
         setPlaying("预览")
         clear()
         update(0, PREVIEW.mapIndexed { i, (o, t) -> Line("p$i", o, t, i == PREVIEW.size - 1) }, "")
@@ -201,11 +244,9 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
     }
 
     fun hide() {
-        if (listening) { context.unregisterComponentCallbacks(onRotate); listening = false }
-        root?.let { wm.removeView(it) }
-        dot?.let { wm.removeView(it) }
-        root = null
-        dot = null
+        active = false
+        previewMode = false
+        detachWindow()
         collapsed = false
         expanded = false
         moreOpen = false
@@ -328,12 +369,16 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
                 moreRow.visibility = if (moreOpen) View.VISIBLE else View.GONE
             })
         }
-        // Says the bar can be dragged.
+        // Comfortable 20dp grab strip signalling the bar can be dragged in any mode.
         val handle = View(context).apply {
             background = GradientDrawable().apply {
                 cornerRadius = dp(2).toFloat()
-                setColor(Color.argb(90, 255, 255, 255))
+                setColor(Color.argb(110, 255, 255, 255))
             }
+        }
+        val handleWrap = FrameLayout(context).apply {
+            addView(handle, FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER))
+            setPadding(0, dp(2), dp(8), dp(2))
         }
         rowsBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         scroll = ScrollView(context).apply {
@@ -369,10 +414,7 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
                 setColor(bg(style.opacity))
             }
             // Centred on the card: its padding is 14 left, 6 right.
-            addView(handle, LinearLayout.LayoutParams(dp(32), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                marginEnd = dp(8)
-            })
+            addView(handleWrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(20)))
             addView(header)
             addView(moreRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -384,8 +426,10 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
             addView(card)
         }
         val height = if (expanded) screenH * 3 / 5 else WindowManager.LayoutParams.WRAP_CONTENT
+        val yKey = if (expanded) "expandedY" else "y"
         // Kept on screen after a rotation; refined below once the bar's height is known.
-        val y = if (expanded) screenH / 6 else prefs.getInt("y", defaultY()).coerceIn(0, maxOf(0, screenH - dp(96)))
+        val y = prefs.getInt(yKey, if (expanded) screenH / 6 else defaultY())
+            .coerceIn(0, maxOf(0, screenH - dp(96)))
         // The expanded panel is always full width; a narrower bar starts centred and keeps its x.
         val narrow = !expanded && style.width < 1f
         val w = (screenW * style.width).toInt()
@@ -410,6 +454,7 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
                 if (want > max) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
             }
         }
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 showOriginal = !showOriginal
@@ -424,29 +469,40 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
         var startX = 0
         var downRaw = 0f
         var downRawX = 0f
+        var moved = false
         val drag = View.OnTouchListener { _, e ->
             gestures.onTouchEvent(e)
-            if (expanded) return@OnTouchListener true
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { startY = lp.y; startX = lp.x; downRaw = e.rawY; downRawX = e.rawX }
-                MotionEvent.ACTION_MOVE -> {
-                    val max = screenH - card.height
-                    lp.y = (startY + (e.rawY - downRaw).toInt()).coerceIn(0, maxOf(0, max))
-                    if (narrow) lp.x = (startX + (e.rawX - downRawX).toInt()).coerceIn(0, maxOf(0, screenW - w))
-                    root?.let { wm.updateViewLayout(it, lp) }
+                MotionEvent.ACTION_DOWN -> {
+                    startY = lp.y; startX = lp.x; downRaw = e.rawY; downRawX = e.rawX; moved = false
                 }
-                MotionEvent.ACTION_UP -> {
-                    val edit = prefs.edit().putInt("y", lp.y)
-                    if (narrow && screenW > w) edit.putFloat("xf", lp.x.toFloat() / (screenW - w))
-                    edit.apply()
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = e.rawY - downRaw
+                    val dx = e.rawX - downRawX
+                    if (!moved && (abs(dy) > touchSlop || abs(dx) > touchSlop)) moved = true
+                    if (moved) {
+                        val hNow = if (expanded) height else card.height
+                        val max = maxOf(0, screenH - hNow)
+                        lp.y = (startY + dy.toInt()).coerceIn(0, max)
+                        if (narrow) lp.x = (startX + dx.toInt()).coerceIn(0, maxOf(0, screenW - w))
+                        root?.let { wm.updateViewLayout(it, lp) }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (moved) {
+                        val edit = prefs.edit().putInt(yKey, lp.y)
+                        if (narrow && screenW > w) edit.putFloat("xf", lp.x.toFloat() / (screenW - w))
+                        edit.apply()
+                    }
                 }
             }
             true
         }
-        // The handle and header drag the bar; the sentences drag it too unless the panel scrolls them.
-        card.setOnTouchListener(drag)
+        // Handle and header drag the bar in BOTH compact and expanded modes; compact body drags too.
+        handleWrap.setOnTouchListener(drag)
         header.setOnTouchListener(drag)
         if (!expanded) {
+            card.setOnTouchListener(drag)
             scroll.setOnTouchListener { v, e -> drag.onTouch(v, e) }
         }
         wm.addView(frame, lp)
@@ -461,8 +517,11 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
         render(0)
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun addDot() {
         val size = dp(44)
+        val margin = dp(8)
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
         val v = TextView(context).apply {
             text = "字"
             gravity = Gravity.CENTER
@@ -473,11 +532,48 @@ class CaptionOverlay(appContext: Context, private val onAction: (String) -> Unit
                 setColor(bg(1f))
             }
             contentDescription = "展开字幕"
-            setOnClickListener { expand() }
         }
+        val onLeft = prefs.getBoolean("dotLeft", false)
         val y = prefs.getInt("y", defaultY()).coerceIn(0, maxOf(0, screenH - size))
-        val lp = params(size, size, Gravity.TOP or Gravity.END, y).apply {
-            x = dp(8)
+        val lp = params(size, size, Gravity.TOP or Gravity.START, y).apply {
+            x = if (onLeft) margin else maxOf(margin, screenW - size - margin)
+        }
+        var startX = 0
+        var startY = 0
+        var downRawX = 0f
+        var downRawY = 0f
+        var moved = false
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = lp.x; startY = lp.y; downRawX = e.rawX; downRawY = e.rawY; moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downRawX
+                    val dy = e.rawY - downRawY
+                    if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) moved = true
+                    if (moved) {
+                        lp.x = (startX + dx.toInt()).coerceIn(0, maxOf(0, screenW - size))
+                        lp.y = (startY + dy.toInt()).coerceIn(0, maxOf(0, screenH - size))
+                        dot?.let { wm.updateViewLayout(it, lp) }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        expand()
+                    } else {
+                        val snapLeft = lp.x + size / 2 < screenW / 2
+                        lp.x = if (snapLeft) margin else maxOf(margin, screenW - size - margin)
+                        dot?.let { wm.updateViewLayout(it, lp) }
+                        prefs.edit().putBoolean("dotLeft", snapLeft).putInt("y", lp.y).apply()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
         }
         wm.addView(v, lp)
         dot = v

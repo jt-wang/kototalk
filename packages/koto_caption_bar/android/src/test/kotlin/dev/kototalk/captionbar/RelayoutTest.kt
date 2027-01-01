@@ -20,4 +20,12 @@ class RelayoutTest {
         assertFalse(CaptionOverlay.relayoutFor(ActivityInfo.CONFIG_LOCALE or ActivityInfo.CONFIG_LAYOUT_DIRECTION))
         assertFalse(CaptionOverlay.relayoutFor(0))
     }
+
+    @Test
+    fun foregroundSuppressionHidesLiveOverlayButKeepsPreviewVisible() {
+        assertFalse(CaptionOverlay.shouldShowWindow(active = false, suppressed = false, previewMode = false))
+        assertTrue(CaptionOverlay.shouldShowWindow(active = true, suppressed = false, previewMode = false))
+        assertFalse(CaptionOverlay.shouldShowWindow(active = true, suppressed = true, previewMode = false))
+        assertTrue(CaptionOverlay.shouldShowWindow(active = true, suppressed = true, previewMode = true))
+    }
 }

@@ -1,7 +1,7 @@
 name: kototalk
 description: "通话翻译：网络通话里的双向实时翻译，加上替你说话的 agent。"
 publish_to: 'none'
-version: 0.6.0+41
+version: 0.6.1+42
 
 environment:
   sdk: ^3.12.2

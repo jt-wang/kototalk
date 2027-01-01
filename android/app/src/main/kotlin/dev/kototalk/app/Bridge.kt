@@ -152,7 +152,10 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) : Shizuku
                 "preview" -> {
                     if (!session) {
                         if (call.arguments == true && Settings.canDrawOverlays(context)) overlay.showPreview()
-                        else overlay.hide()
+                        else {
+                            overlay.hide()
+                            overlay.setForegroundSuppressed(activity != null)
+                        }
                     }
                     result.success(null)
                 }
@@ -852,6 +855,11 @@ class Bridge(private val context: Context, messenger: BinaryMessenger) : Shizuku
         stop(message)
         sessionError = message
         notifyState()
+    }
+
+    /** Automatically hides the live floating caption bar while KotoTalk is in the foreground. */
+    fun setAppForeground(inForeground: Boolean) {
+        overlay.setForegroundSuppressed(inForeground)
     }
 
     private fun hideOverlay() {

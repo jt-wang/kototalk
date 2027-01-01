@@ -1671,7 +1671,10 @@ class Call extends ChangeNotifier {
         ..endMs = t.endMs
         ..text = s.text
         ..translation = s.translation ?? ''
-        ..language = s.language ?? '';
+        ..language = s.language ?? ''
+        ..speaker = (_singleMicLocal || _singleMicIos)
+            ? (s.speaker ?? '').trim()
+            : '';
       if (_singleMicIos && side == Side.them) {
         final lang = line.language.trim().toLowerCase();
         if (lang.isNotEmpty) {
@@ -1810,7 +1813,7 @@ class Call extends ChangeNotifier {
           sessionId: sid,
           id: line.key,
           source: line.who == Who.them ? 'them' : 'me',
-          speaker: line.who == Who.them ? 'them' : 'me',
+          speaker: line.speakerKey,
           startMs: line.atMs,
           endMs: line.endMs,
           text: line.text,
@@ -2232,7 +2235,7 @@ class Call extends ChangeNotifier {
       final sorted = [...r.lines]..sort((a, b) => a.atMs.compareTo(b.atMs));
       for (final l in sorted) {
         if (l.toAgent) continue;
-        final who = l.who == Who.me ? '我' : '对方';
+        final who = l.speakerLabel;
         final ts = formatCitationTime(l.atMs);
         final lineText = l.translation.trim().isNotEmpty && l.who == Who.them
             ? '${l.translation}（原文：${l.text}）'

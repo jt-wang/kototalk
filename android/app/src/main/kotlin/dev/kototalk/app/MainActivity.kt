@@ -20,12 +20,15 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         val bridge = (application as CallApp).bridge
         bridge.activity = this
+        bridge.setAppForeground(true)
         setShowWhenLockedCompat(bridge.keepShowWhenLocked)
         bridge.notifyState()
     }
 
     override fun onPause() {
-        (application as CallApp).bridge.activity = null
+        val bridge = (application as CallApp).bridge
+        bridge.activity = null
+        bridge.setAppForeground(false)
         super.onPause()
     }
 
